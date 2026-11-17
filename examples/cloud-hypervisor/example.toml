@@ -1,0 +1,4 @@
+[source]
+kind = "remote"
+url = "https://github.com/cloud-hypervisor/cloud-hypervisor/archive/829676e6403ff3fa711c9e901f90f05737c08b88.tar.gz"
+package = "cloud-hypervisor"

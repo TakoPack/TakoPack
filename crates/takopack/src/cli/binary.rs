@@ -5,9 +5,10 @@
 //! the workspace and installs executable files from `target/release`.
 //!
 //! BuildRequires for the full resolved crates.io dependency graph are generated
-//! from `cargo metadata`. Git and non-crates.io sources abort generation with a
-//! vendoring hint. Project-specific assets, completions, man pages and build
-//! flags remain manual.
+//! from `cargo metadata`. Git and non-crates.io sources are emitted as spec
+//! comments instead of aborting, and generation falls back to direct
+//! dependencies so a reviewable skeleton is still produced. Project-specific
+//! assets, completions, man pages and build flags remain manual.
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
@@ -20,7 +21,7 @@ use takopack_rust::cargo::source::{CargoSource, FromLocalArchive, remote::FromRe
 use takopack_rust::cargo::{DependencySource, Output, OutputPackage, Process};
 use tempfile::TempDir;
 
-use super::output::normalize_name;
+use super::output::{dependency_capabilities, normalize_name};
 use super::spec::{package_summary, rpm_version, source_line};
 
 const SPDX_HEADER: &str = "\
@@ -29,6 +30,12 @@ const SPDX_HEADER: &str = "\
 #
 # SPDX-License-Identifier: MulanPSL-2.0
 ";
+
+#[derive(Default)]
+struct BuildRequirements {
+    requires: Vec<String>,
+    comments: Vec<String>,
+}
 
 /// Load a workspace archive and print a binary RPM spec skeleton.
 pub fn run(
@@ -108,7 +115,10 @@ fn workspace_bins(output: &Output) -> Result<Vec<&str>> {
     Ok(bins)
 }
 
-fn validate_output_sources(output: &Output) -> Result<()> {
+fn direct_requirements(output: &Output) -> (Vec<String>, Vec<String>) {
+    let mut requires = BTreeSet::new();
+    let mut comments = BTreeSet::new();
+
     for package in &output.packages {
         let dependencies = package.base_dependencies.iter().chain(
             package
@@ -119,36 +129,83 @@ fn validate_output_sources(output: &Output) -> Result<()> {
 
         for dependency in dependencies {
             match &dependency.source {
-                DependencySource::CratesIo | DependencySource::Path => {}
+                DependencySource::CratesIo => {
+                    let version = dependency
+                        .lower_bound
+                        .as_ref()
+                        .map(|version| format!(" >= {version}"))
+                        .unwrap_or_default();
+                    for capability in dependency_capabilities(dependency) {
+                        requires.insert(format!("crate({capability}){version}"));
+                    }
+                }
+                DependencySource::Path => {}
                 DependencySource::Git => {
-                    bail!(
-                        "dependency {:?} comes from git; vendor it before generating the spec",
+                    comments.insert(fixme(format!(
+                        "dependency {:?} comes from git; vendor it and add the required BuildRequires.",
                         dependency.package_name
-                    );
+                    )));
                 }
                 DependencySource::Registry { url } => {
-                    bail!(
-                        "dependency {:?} uses non-crates.io registry {url}; vendor it before generating the spec",
+                    comments.insert(fixme(format!(
+                        "dependency {:?} uses non-crates.io registry {url}; vendor it and add the required BuildRequires.",
                         dependency.package_name
-                    );
+                    )));
                 }
                 DependencySource::Other => {
-                    bail!(
-                        "dependency {:?} has an unsupported source; vendor it before generating the spec",
+                    comments.insert(fixme(format!(
+                        "dependency {:?} has an unsupported source; vendor it and add the required BuildRequires.",
                         dependency.package_name
-                    );
+                    )));
                 }
             }
         }
     }
 
-    Ok(())
+    (
+        requires.into_iter().collect(),
+        comments.into_iter().collect(),
+    )
 }
 
-fn build_requires(output: &Output) -> Result<Vec<String>> {
-    validate_output_sources(output)?;
-    validate_lock_sources(output)?;
+fn lock_source_comments(output: &Output) -> Result<Vec<String>> {
+    let lock_path = output.workspace_root.join("Cargo.lock");
+    let lock = match std::fs::read_to_string(&lock_path) {
+        Ok(lock) => lock,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(error.into()),
+    };
+    let lock: toml::Value = toml::from_str(&lock)?;
 
+    let Some(packages) = lock.get("package").and_then(toml::Value::as_array) else {
+        return Ok(Vec::new());
+    };
+
+    let mut comments = BTreeSet::new();
+    for package in packages {
+        let Some(source) = package.get("source").and_then(toml::Value::as_str) else {
+            continue;
+        };
+        let name = package
+            .get("name")
+            .and_then(toml::Value::as_str)
+            .unwrap_or("<unknown>");
+
+        if source.starts_with("git+") {
+            comments.insert(fixme(format!(
+                "dependency {name:?} comes from git; vendor it and add the required BuildRequires."
+            )));
+        } else if !source.contains("crates.io") {
+            comments.insert(fixme(format!(
+                "dependency {name:?} uses unsupported source {source}; vendor it and add the required BuildRequires."
+            )));
+        }
+    }
+
+    Ok(comments.into_iter().collect())
+}
+
+fn full_requirements(output: &Output) -> Result<Vec<String>> {
     let mut command = cargo_metadata::MetadataCommand::new();
     command
         .manifest_path(output.workspace_root.join("Cargo.toml"))
@@ -168,39 +225,43 @@ fn build_requires(output: &Output) -> Result<Vec<String>> {
     }))
 }
 
-fn validate_lock_sources(output: &Output) -> Result<()> {
-    let lock_path = output.workspace_root.join("Cargo.lock");
-    let lock = match std::fs::read_to_string(&lock_path) {
-        Ok(lock) => lock,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(error.into()),
-    };
-    let lock: toml::Value = toml::from_str(&lock)?;
+fn build_requires(output: &Output) -> Result<BuildRequirements> {
+    let (requires, mut comments) = direct_requirements(output);
 
-    let Some(packages) = lock.get("package").and_then(toml::Value::as_array) else {
-        return Ok(());
-    };
+    match lock_source_comments(output) {
+        Ok(lock_comments) => comments.extend(lock_comments),
+        Err(error) => comments.push(fixme(format!(
+            "could not inspect Cargo.lock: {error}; BuildRequires may be incomplete."
+        ))),
+    }
+    comments.sort();
+    comments.dedup();
 
-    for package in packages {
-        let Some(source) = package.get("source").and_then(toml::Value::as_str) else {
-            continue;
-        };
-        let name = package
-            .get("name")
-            .and_then(toml::Value::as_str)
-            .unwrap_or("<unknown>");
-
-        if source.starts_with("git+") {
-            bail!("dependency {name:?} comes from git; vendor it before generating the spec");
-        }
-        if !source.contains("crates.io") {
-            bail!(
-                "dependency {name:?} uses unsupported source {source}; vendor it before generating the spec"
-            );
+    if comments.is_empty() {
+        match full_requirements(output) {
+            Ok(full) => return Ok(BuildRequirements {
+                requires: full,
+                comments,
+            }),
+            Err(error) => comments.push(fixme(format!(
+                "could not resolve the full dependency graph: {error}; BuildRequires may be incomplete."
+            ))),
         }
     }
 
-    Ok(())
+    Ok(BuildRequirements { requires, comments })
+}
+
+fn fixme(message: impl AsRef<str>) -> String {
+    format!("# FIXME: {}", message.as_ref().replace('\n', " "))
+}
+
+fn workspace_rust_version(output: &Output) -> Option<&Version> {
+    output
+        .packages
+        .iter()
+        .filter_map(|package| package.rust_version.as_ref())
+        .max()
 }
 
 fn requirements_from_packages<'a>(
@@ -233,7 +294,7 @@ fn requirements_from_packages<'a>(
 fn render_binary_spec(
     output: &Output,
     main: &OutputPackage,
-    requirements: &[String],
+    requirements: &BuildRequirements,
 ) -> Result<String> {
     let bins = workspace_bins(output)?;
 
@@ -272,9 +333,20 @@ fn render_binary_spec(
     writeln!(spec, "BuildSystem:    rust").unwrap();
     writeln!(spec).unwrap();
     writeln!(spec, "BuildRequires:  rust-rpm-macros").unwrap();
-    writeln!(spec, "BuildRequires:  rust").unwrap();
-    writeln!(spec, "BuildRequires:  cargo").unwrap();
-    for requirement in requirements {
+    match workspace_rust_version(output) {
+        Some(version) => {
+            writeln!(spec, "BuildRequires:  rust >= {version}").unwrap();
+            writeln!(spec, "BuildRequires:  cargo >= {version}").unwrap();
+        }
+        None => {
+            writeln!(spec, "BuildRequires:  rust").unwrap();
+            writeln!(spec, "BuildRequires:  cargo").unwrap();
+        }
+    }
+    for comment in &requirements.comments {
+        writeln!(spec, "{comment}").unwrap();
+    }
+    for requirement in &requirements.requires {
         writeln!(spec, "BuildRequires:  {requirement}").unwrap();
     }
     writeln!(spec).unwrap();
@@ -372,7 +444,8 @@ mod tests {
     #[test]
     fn renders_binary_spec_sections() {
         let output = output();
-        let spec = render_binary_spec(&output, &output.packages[0], &[]).unwrap();
+        let spec = render_binary_spec(&output, &output.packages[0], &BuildRequirements::default())
+            .unwrap();
 
         assert!(spec.contains("Name:           yazi"));
         assert!(spec.contains("Version:        1.2.3"));
@@ -412,10 +485,16 @@ mod tests {
     }
 
     #[test]
-    fn rejects_git_and_foreign_registry_dependencies() {
+    fn comments_on_git_and_foreign_registry_dependencies() {
         let mut output = output();
         output.packages[0].base_dependencies = vec![dependency("git-dep", DependencySource::Git)];
-        assert!(validate_output_sources(&output).is_err());
+        let (requires, comments) = direct_requirements(&output);
+        assert!(requires.is_empty());
+        assert!(
+            comments
+                .iter()
+                .any(|comment| comment.contains("git-dep") && comment.contains("git"))
+        );
 
         output.packages[0].base_dependencies = vec![dependency(
             "custom-registry-dep",
@@ -423,7 +502,24 @@ mod tests {
                 url: "https://example.com/index".to_owned(),
             },
         )];
-        assert!(validate_output_sources(&output).is_err());
+        let (requires, comments) = direct_requirements(&output);
+        assert!(requires.is_empty());
+        assert!(
+            comments
+                .iter()
+                .any(|comment| comment.contains("custom-registry-dep"))
+        );
+    }
+
+    #[test]
+    fn fallback_wraps_crates_io_capabilities() {
+        let mut output = output();
+        output.packages[0].base_dependencies =
+            vec![dependency("serde_core", DependencySource::CratesIo)];
+
+        let (requires, comments) = direct_requirements(&output);
+        assert_eq!(requires, vec!["crate(serde-core-1) >= 1.0.0".to_owned()]);
+        assert!(comments.is_empty());
     }
 
     #[test]
@@ -431,12 +527,13 @@ mod tests {
         let mut output = output();
         output.packages[0].base_dependencies = vec![dependency("internal", DependencySource::Path)];
 
-        let spec = render_binary_spec(&output, &output.packages[0], &[]).unwrap();
+        let spec = render_binary_spec(&output, &output.packages[0], &BuildRequirements::default())
+            .unwrap();
         assert!(!spec.contains("crate(internal-1)"));
     }
 
     #[test]
-    fn rejects_git_packages_from_the_lockfile() {
+    fn comments_on_git_packages_from_the_lockfile() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::write(
             dir.path().join("Cargo.lock"),
@@ -455,7 +552,34 @@ source = "git+https://example.com/git-dep#abc"
             workspace_root: dir.path().to_path_buf(),
             ..output()
         };
-        assert!(validate_lock_sources(&output).is_err());
+        let comments = lock_source_comments(&output).unwrap();
+        assert!(comments.iter().any(|comment| comment.contains("git-dep")));
+    }
+
+    #[test]
+    fn renders_vendor_comments_in_the_spec() {
+        let mut output = output();
+        output.packages[0].base_dependencies = vec![dependency("git-dep", DependencySource::Git)];
+
+        let requirements = build_requires(&output).unwrap();
+        let spec = render_binary_spec(&output, &output.packages[0], &requirements).unwrap();
+
+        assert!(spec.contains("# FIXME: dependency \"git-dep\" comes from git"));
+        assert!(!spec.contains("BuildRequires:  crate(git-dep"));
+    }
+
+    #[test]
+    fn uses_the_highest_workspace_rust_version() {
+        let mut output = output();
+        output.packages[0].rust_version = Some(Version::parse("1.80.0").unwrap());
+        let mut second = package("tool", &["tool"]);
+        second.rust_version = Some(Version::parse("1.90.0").unwrap());
+        output.packages.push(second);
+
+        let spec = render_binary_spec(&output, &output.packages[0], &BuildRequirements::default())
+            .unwrap();
+        assert!(spec.contains("BuildRequires:  rust >= 1.90.0"));
+        assert!(spec.contains("BuildRequires:  cargo >= 1.90.0"));
     }
 
     #[test]
@@ -466,7 +590,10 @@ source = "git+https://example.com/git-dep#abc"
         };
 
         assert!(select_main(&output, None).is_err());
-        assert!(render_binary_spec(&output, &output.packages[0], &[]).is_err());
+        assert!(
+            render_binary_spec(&output, &output.packages[0], &BuildRequirements::default())
+                .is_err()
+        );
     }
 
     #[test]
@@ -479,7 +606,7 @@ source = "git+https://example.com/git-dep#abc"
             ..output()
         };
         let selected = select_main(&output, Some("second")).unwrap();
-        let spec = render_binary_spec(&output, selected, &[]).unwrap();
+        let spec = render_binary_spec(&output, selected, &BuildRequirements::default()).unwrap();
 
         assert!(spec.contains("Name:           second"));
         assert!(spec.contains("target/release/first-bin"));

@@ -12,7 +12,9 @@ use semver::Version;
 use takopack_core::errors::Result;
 use takopack_core::util::calculate_compat_version;
 use takopack_rust::cargo::source::CargoSource;
-use takopack_rust::cargo::{Output, OutputDependency, OutputFeature, OutputPackage, Process};
+use takopack_rust::cargo::{
+    DependencySource, Output, OutputDependency, OutputFeature, OutputPackage, Process,
+};
 
 use super::output::{dependency_capabilities, normalize_feature_name, normalize_name};
 use tempfile::TempDir;
@@ -231,6 +233,28 @@ pub(crate) fn package_summary(package: &OutputPackage) -> String {
 }
 
 fn requirement_lines(dependency: &OutputDependency) -> Vec<String> {
+    match &dependency.source {
+        DependencySource::CratesIo | DependencySource::Path => {}
+        DependencySource::Git => {
+            return vec![fixme(format!(
+                "dependency {:?} comes from git; vendor it and add the required Requires.",
+                dependency.package_name
+            ))];
+        }
+        DependencySource::Registry { url } => {
+            return vec![fixme(format!(
+                "dependency {:?} uses non-crates.io registry {url}; vendor it and add the required Requires.",
+                dependency.package_name
+            ))];
+        }
+        DependencySource::Other => {
+            return vec![fixme(format!(
+                "dependency {:?} has an unsupported source; vendor it and add the required Requires.",
+                dependency.package_name
+            ))];
+        }
+    }
+
     let version = dependency
         .lower_bound
         .as_ref()
@@ -240,6 +264,10 @@ fn requirement_lines(dependency: &OutputDependency) -> Vec<String> {
         .into_iter()
         .map(|capability| format!("Requires:       crate({capability}){version}"))
         .collect()
+}
+
+fn fixme(message: impl AsRef<str>) -> String {
+    format!("# FIXME: {}", message.as_ref().replace('\n', " "))
 }
 
 pub(crate) fn rpm_version(version: &Version) -> String {
