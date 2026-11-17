@@ -6,6 +6,7 @@ members = [
   "crates/takopack-core",
   "crates/takopack-python",
   "crates/takopack-rust",
+  "xtask",
 ]
 
 [workspace.dependencies]

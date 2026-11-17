@@ -1,0 +1,529 @@
+--- generated.spec
++++ target.spec
+@@ -1,28 +1,32 @@
+ # SPDX-FileCopyrightText: (C) 2026 Institute of Software, Chinese Academy of Sciences (ISCAS)
+ # SPDX-FileCopyrightText: (C) 2026 openRuyi Project Contributors
++# SPDX-FileContributor: misaka00251 <liuxin@iscas.ac.cn>
+ #
+ # SPDX-License-Identifier: MulanPSL-2.0
+ 
+-Name:           yazi-fm
++Name:           yazi
+ Version:        26.5.6
+ Release:        %autorelease
+-Summary:        Yazi file manager
++Summary:        Blazing fast terminal file manager written in Rust
+ License:        MIT
+ URL:            https://yazi-rs.github.io
+-VCS:            git:https://github.com/sxyazi/yazi
++VCS:            git:https://github.com/sxyazi/yazi.git
+ #!RemoteAsset:  sha256:a18445df86a20068f7b17609d12d6f635de488958579ae7a2b143a244ba7e63f
+-Source:         https://github.com/sxyazi/yazi/archive/refs/tags/v26.5.6.tar.gz
++Source:         https://github.com/sxyazi/yazi/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
+ BuildSystem:    rust
+ 
+-BuildRequires:  rust-rpm-macros
+-BuildRequires:  rust >= 1.95.0
+ BuildRequires:  cargo >= 1.95.0
++BuildRequires:  desktop-file-utils
++BuildRequires:  gcc
++BuildRequires:  make
++BuildRequires:  rust >= 1.95.0
++BuildRequires:  rust-rpm-macros
+ BuildRequires:  crate(addr2line-0.25) >= 0.25.1
+ BuildRequires:  crate(adler2-2) >= 2.0.1
+ BuildRequires:  crate(aead-0.5) >= 0.5.2
+-BuildRequires:  crate(aead-0.6.0-rc.10) >= 0.6.0-rc.10
++BuildRequires:  crate(aead-0.6) >= 0.6.0
+ BuildRequires:  crate(aes-0.8) >= 0.8.4
+-BuildRequires:  crate(aes-0.9) >= 0.9.0
++BuildRequires:  crate(aes-0.9) >= 0.9.1
+ BuildRequires:  crate(aes-gcm-0.10) >= 0.10.3
+ BuildRequires:  crate(aes-gcm-0.11.0-rc.3) >= 0.11.0-rc.3
+ BuildRequires:  crate(aho-corasick-1) >= 1.1.4
+@@ -37,6 +41,7 @@
+ BuildRequires:  crate(anstyle-query-1) >= 1.1.5
+ BuildRequires:  crate(anstyle-wincon-3) >= 3.0.11
+ BuildRequires:  crate(anyhow-1) >= 1.0.102
++BuildRequires:  crate(approx-0.5) >= 0.5.1
+ BuildRequires:  crate(arbitrary-1) >= 1.4.2
+ BuildRequires:  crate(arc-swap-1) >= 1.9.1
+ BuildRequires:  crate(arg-enum-proc-macro-0.3) >= 0.3.4
+@@ -48,7 +53,7 @@
+ BuildRequires:  crate(autocfg-1) >= 1.5.0
+ BuildRequires:  crate(av-scenechange-0.14) >= 0.14.1
+ BuildRequires:  crate(av1-grain-0.2) >= 0.2.5
+-BuildRequires:  crate(avif-serialize-0.8) >= 0.8.8
++BuildRequires:  crate(avif-serialize-0.8) >= 0.8.9
+ BuildRequires:  crate(backtrace-0.3) >= 0.3.76
+ BuildRequires:  crate(base16ct-1) >= 1.0.0
+ BuildRequires:  crate(base64-0.22) >= 0.22.1
+@@ -60,7 +65,7 @@
+ BuildRequires:  crate(bit-set-0.5) >= 0.5.3
+ BuildRequires:  crate(bit-vec-0.6) >= 0.6.3
+ BuildRequires:  crate(bitflags-1) >= 1.3.2
+-BuildRequires:  crate(bitflags-2) >= 2.11.1
++BuildRequires:  crate(bitflags-2) >= 2.13.0
+ BuildRequires:  crate(bitstream-io-4) >= 4.10.0
+ BuildRequires:  crate(bitvec-1) >= 1.0.1
+ BuildRequires:  crate(blake2-0.10) >= 0.10.6
+@@ -69,8 +74,9 @@
+ BuildRequires:  crate(block-padding-0.3) >= 0.3.3
+ BuildRequires:  crate(block-padding-0.4) >= 0.4.2
+ BuildRequires:  crate(blowfish-0.9) >= 0.9.1
++BuildRequires:  crate(bs58-0.5) >= 0.5.1
+ BuildRequires:  crate(bstr-1) >= 1.12.1
+-BuildRequires:  crate(built-0.8) >= 0.8.0
++BuildRequires:  crate(built-0.8) >= 0.8.1
+ BuildRequires:  crate(bumpalo-3) >= 3.20.2
+ BuildRequires:  crate(by-address-1) >= 1.2.1
+ BuildRequires:  crate(bytemuck-1) >= 1.25.0
+@@ -80,15 +86,15 @@
+ BuildRequires:  crate(bytes-1) >= 1.11.1
+ BuildRequires:  crate(castaway-0.2) >= 0.2.4
+ BuildRequires:  crate(cbc-0.1) >= 0.1.2
+-BuildRequires:  crate(cbc-0.2) >= 0.2.0
+-BuildRequires:  crate(cc-1) >= 1.2.61
++BuildRequires:  crate(cbc-0.2) >= 0.2.1
++BuildRequires:  crate(cc-1) >= 1.2.63
+ BuildRequires:  crate(cfg-aliases-0.2) >= 0.2.1
+ BuildRequires:  crate(cfg-if-1) >= 1.0.4
+ BuildRequires:  crate(chacha20-0.10) >= 0.10.0
+ BuildRequires:  crate(chacha20-0.9) >= 0.9.1
+ BuildRequires:  crate(chrono-0.4) >= 0.4.44
+ BuildRequires:  crate(cipher-0.4) >= 0.4.4
+-BuildRequires:  crate(cipher-0.5) >= 0.5.1
++BuildRequires:  crate(cipher-0.5) >= 0.5.2
+ BuildRequires:  crate(clap-4) >= 4.6.1
+ BuildRequires:  crate(clap-builder-4) >= 4.6.0
+ BuildRequires:  crate(clap-complete-4) >= 4.6.3
+@@ -97,7 +103,7 @@
+ BuildRequires:  crate(clap-derive-4) >= 4.6.1
+ BuildRequires:  crate(clap-lex-1) >= 1.1.0
+ BuildRequires:  crate(clipboard-win-5) >= 5.4.1
+-BuildRequires:  crate(cmov-0.5) >= 0.5.3
++BuildRequires:  crate(cmov-0.5) >= 0.5.4
+ BuildRequires:  crate(color-quant-1) >= 1.1.0
+ BuildRequires:  crate(colorchoice-1) >= 1.0.5
+ BuildRequires:  crate(compact-str-0.9) >= 0.9.0
+@@ -111,6 +117,7 @@
+ BuildRequires:  crate(cpufeatures-0.2) >= 0.2.17
+ BuildRequires:  crate(cpufeatures-0.3) >= 0.3.0
+ BuildRequires:  crate(crc32fast-1) >= 1.5.0
++BuildRequires:  crate(critical-section-1) >= 1.2.0
+ BuildRequires:  crate(crossbeam-channel-0.5) >= 0.5.15
+ BuildRequires:  crate(crossbeam-deque-0.8) >= 0.8.6
+ BuildRequires:  crate(crossbeam-epoch-0.9) >= 0.9.18
+@@ -119,12 +126,12 @@
+ BuildRequires:  crate(crossterm-0.29) >= 0.29.0
+ BuildRequires:  crate(crossterm-winapi-0.9) >= 0.9.1
+ BuildRequires:  crate(crunchy-0.2) >= 0.2.4
+-BuildRequires:  crate(crypto-bigint-0.7.0-rc.28) >= 0.7.0-rc.28
+-BuildRequires:  crate(crypto-common-0.1) >= 0.1.7
+-BuildRequires:  crate(crypto-common-0.2) >= 0.2.1
+-BuildRequires:  crate(crypto-primes-0.7.0-pre.9) >= 0.7.0-pre.9
++BuildRequires:  crate(crypto-bigint-0.7) >= 0.7.3
++BuildRequires:  crate(crypto-common-0.1) >= 0.1.6
++BuildRequires:  crate(crypto-common-0.2) >= 0.2.2
++BuildRequires:  crate(crypto-primes-0.7) >= 0.7.2
+ BuildRequires:  crate(csscolorparser-0.6) >= 0.6.2
+-BuildRequires:  crate(ctr-0.10) >= 0.10.0
++BuildRequires:  crate(ctr-0.10) >= 0.10.1
+ BuildRequires:  crate(ctr-0.9) >= 0.9.2
+ BuildRequires:  crate(ctutils-0.4) >= 0.4.2
+ BuildRequires:  crate(curve25519-dalek-5.0.0-pre.6) >= 5.0.0-pre.6
+@@ -154,10 +161,10 @@
+ BuildRequires:  crate(document-features-0.2) >= 0.2.12
+ BuildRequires:  crate(dyn-clone-1) >= 1.0.20
+ BuildRequires:  crate(ecdsa-0.17.0-rc.16) >= 0.17.0-rc.16
+-BuildRequires:  crate(ed25519-3.0.0-rc.4) >= 3.0.0-rc.4
++BuildRequires:  crate(ed25519-3) >= 3.0.0
+ BuildRequires:  crate(ed25519-dalek-3.0.0-pre.6) >= 3.0.0-pre.6
+-BuildRequires:  crate(either-1) >= 1.15.0
+-BuildRequires:  crate(elliptic-curve-0.14.0-rc.28) >= 0.14.0-rc.28
++BuildRequires:  crate(either-1) >= 1.16.0
++BuildRequires:  crate(elliptic-curve-0.14.0-rc.34) >= 0.14.0-rc.34
+ BuildRequires:  crate(encode-unicode-1) >= 1.0.0
+ BuildRequires:  crate(enum-dispatch-0.3) >= 0.3.13
+ BuildRequires:  crate(equator-0.4) >= 0.4.2
+@@ -174,6 +181,7 @@
+ BuildRequires:  crate(fax-0.2) >= 0.2.7
+ BuildRequires:  crate(fdeflate-0.3) >= 0.3.7
+ BuildRequires:  crate(fdlimit-0.3) >= 0.3.0
++BuildRequires:  crate(ff-0.14) >= 0.14.0
+ BuildRequires:  crate(fiat-crypto-0.3) >= 0.3.0
+ BuildRequires:  crate(filedescriptor-0.8) >= 0.8.3
+ BuildRequires:  crate(find-msvc-tools-0.1) >= 0.1.9
+@@ -194,8 +202,8 @@
+ BuildRequires:  crate(futures-sink-0.3) >= 0.3.32
+ BuildRequires:  crate(futures-task-0.3) >= 0.3.32
+ BuildRequires:  crate(futures-util-0.3) >= 0.3.32
+-BuildRequires:  crate(generic-array-0.14) >= 0.14.7
+-BuildRequires:  crate(generic-array-1) >= 1.4.1
++BuildRequires:  crate(generic-array-0.14) >= 0.14.9
++BuildRequires:  crate(generic-array-1) >= 1.4.3
+ BuildRequires:  crate(getrandom-0.2) >= 0.2.17
+ BuildRequires:  crate(getrandom-0.3) >= 0.3.4
+ BuildRequires:  crate(getrandom-0.4) >= 0.4.2
+@@ -204,6 +212,7 @@
+ BuildRequires:  crate(gif-0.14) >= 0.14.2
+ BuildRequires:  crate(gimli-0.32) >= 0.32.3
+ BuildRequires:  crate(globset-0.4) >= 0.4.18
++BuildRequires:  crate(group-0.14) >= 0.14.0
+ BuildRequires:  crate(half-2) >= 2.7.1
+ BuildRequires:  crate(hashbrown-0.12) >= 0.12.3
+ BuildRequires:  crate(hashbrown-0.15) >= 0.15.5
+@@ -223,7 +232,7 @@
+ BuildRequires:  crate(ident-case-1) >= 1.0.1
+ BuildRequires:  crate(image-0.25) >= 0.25.10
+ BuildRequires:  crate(image-webp-0.2) >= 0.2.4
+-BuildRequires:  crate(imgref-1) >= 1.12.1
++BuildRequires:  crate(imgref-1) >= 1.12.2
+ BuildRequires:  crate(indexmap-1) >= 1.9.3
+ BuildRequires:  crate(indexmap-2) >= 2.14.0
+ BuildRequires:  crate(indoc-2) >= 2.0.7
+@@ -232,14 +241,14 @@
+ BuildRequires:  crate(inout-0.1) >= 0.1.4
+ BuildRequires:  crate(inout-0.2) >= 0.2.2
+ BuildRequires:  crate(instability-0.3) >= 0.3.12
+-BuildRequires:  crate(internal-russh-forked-ssh-key-0.6) >= 0.6.18+upstream-0.6.7
++BuildRequires:  crate(internal-russh-forked-ssh-key-0.6) >= 0.6.18
+ BuildRequires:  crate(internal-russh-num-bigint-0.5) >= 0.5.0
+ BuildRequires:  crate(interpolate-name-0.2) >= 0.2.4
+ BuildRequires:  crate(is-terminal-polyfill-1) >= 1.70.2
+ BuildRequires:  crate(itertools-0.14) >= 0.14.0
+ BuildRequires:  crate(itoa-1) >= 1.0.18
+ BuildRequires:  crate(jobserver-0.1) >= 0.1.34
+-BuildRequires:  crate(js-sys-0.3) >= 0.3.97
++BuildRequires:  crate(js-sys-0.3) >= 0.3.98
+ BuildRequires:  crate(kasuari-0.4) >= 0.4.12
+ BuildRequires:  crate(keccak-0.2) >= 0.2.0
+ BuildRequires:  crate(kem-0.3) >= 0.3.0
+@@ -250,40 +259,39 @@
+ BuildRequires:  crate(leb128fmt-0.1) >= 0.1.0
+ BuildRequires:  crate(lebe-0.5) >= 0.5.3
+ BuildRequires:  crate(libc-0.2) >= 0.2.186
+-BuildRequires:  crate(libfuzzer-sys-0.4) >= 0.4.12
++BuildRequires:  crate(libfuzzer-sys-0.4) >= 0.4.13
+ BuildRequires:  crate(libm-0.2) >= 0.2.16
+-BuildRequires:  crate(libredox-0.1) >= 0.1.16
++BuildRequires:  crate(libredox-0.1) >= 0.1.17
+ BuildRequires:  crate(line-clipping-0.3) >= 0.3.7
+ BuildRequires:  crate(linux-raw-sys-0.12) >= 0.12.1
+ BuildRequires:  crate(linux-raw-sys-0.4) >= 0.4.15
+ BuildRequires:  crate(litrs-1) >= 1.0.0
+ BuildRequires:  crate(lock-api-0.4) >= 0.4.14
+-BuildRequires:  crate(log-0.4) >= 0.4.29
++BuildRequires:  crate(log-0.4) >= 0.4.30
+ BuildRequires:  crate(loop9-0.1) >= 0.1.5
+-BuildRequires:  crate(lru-0.16) >= 0.16.4
+ BuildRequires:  crate(lru-0.18) >= 0.18.0
+ BuildRequires:  crate(lua-src-550) >= 550.0.0
+-BuildRequires:  crate(luajit-src-210) >= 210.6.6+707c12b
++BuildRequires:  crate(luajit-src-210) >= 210.6.6
+ BuildRequires:  crate(mac-address-1) >= 1.1.8
+ BuildRequires:  crate(matchers-0.2) >= 0.2.0
+ BuildRequires:  crate(maybe-rayon-0.1) >= 0.1.1
+ BuildRequires:  crate(md5-0.7) >= 0.7.0
+-BuildRequires:  crate(memchr-2) >= 2.8.0
++BuildRequires:  crate(memchr-2) >= 2.8.1
+ BuildRequires:  crate(memmem-0.1) >= 0.1.1
+ BuildRequires:  crate(memoffset-0.9) >= 0.9.1
+ BuildRequires:  crate(minimal-lexical-0.2) >= 0.2.1
+ BuildRequires:  crate(miniz-oxide-0.8) >= 0.8.9
+ BuildRequires:  crate(mio-1) >= 1.2.0
+-BuildRequires:  crate(ml-kem-0.3.0-rc.1) >= 0.3.0-rc.1
++BuildRequires:  crate(ml-kem-0.3) >= 0.3.0
+ BuildRequires:  crate(mlua-0.11) >= 0.11.6
+ BuildRequires:  crate(mlua-derive-0.11) >= 0.11.0
+ BuildRequires:  crate(mlua-sys-0.10) >= 0.10.0
+-BuildRequires:  crate(module-lattice-0.2) >= 0.2.2
++BuildRequires:  crate(module-lattice-0.2) >= 0.2.3
+ BuildRequires:  crate(moxcms-0.8) >= 0.8.1
+ BuildRequires:  crate(new-debug-unreachable-1) >= 1.0.6
+ BuildRequires:  crate(nix-0.29) >= 0.29.0
+-BuildRequires:  crate(nix-0.31) >= 0.31.2
+-BuildRequires:  crate(no-std-io2-0.9) >= 0.9.3
++BuildRequires:  crate(nix-0.31) >= 0.31.3
++BuildRequires:  crate(no-std-io2-0.9) >= 0.9.4
+ BuildRequires:  crate(nom-7) >= 7.1.3
+ BuildRequires:  crate(nom-8) >= 8.0.0
+ BuildRequires:  crate(noop-proc-macro-0.3) >= 0.3.0
+@@ -317,7 +325,7 @@
+ BuildRequires:  crate(p256-0.14.0-rc.7) >= 0.14.0-rc.7
+ BuildRequires:  crate(p384-0.14.0-rc.7) >= 0.14.0-rc.7
+ BuildRequires:  crate(p521-0.14.0-rc.7) >= 0.14.0-rc.7
+-BuildRequires:  crate(pageant-0.2) >= 0.2.0
++BuildRequires:  crate(pageant-0.2) >= 0.2.1
+ BuildRequires:  crate(palette-0.7) >= 0.7.6
+ BuildRequires:  crate(palette-derive-0.7) >= 0.7.6
+ BuildRequires:  crate(parking-2) >= 2.2.1
+@@ -342,8 +350,8 @@
+ BuildRequires:  crate(phf-shared-0.11) >= 0.11.3
+ BuildRequires:  crate(pin-project-lite-0.2) >= 0.2.17
+ BuildRequires:  crate(pkcs1-0.8.0-rc.4) >= 0.8.0-rc.4
+-BuildRequires:  crate(pkcs5-0.8.0-rc.13) >= 0.8.0-rc.13
+-BuildRequires:  crate(pkcs8-0.11.0-rc.11) >= 0.11.0-rc.11
++BuildRequires:  crate(pkcs5-0.8) >= 0.8.0
++BuildRequires:  crate(pkcs8-0.11) >= 0.11.0
+ BuildRequires:  crate(pkg-config-0.3) >= 0.3.33
+ BuildRequires:  crate(plist-1) >= 1.9.0
+ BuildRequires:  crate(png-0.18) >= 0.18.1
+@@ -354,8 +362,8 @@
+ BuildRequires:  crate(powerfmt-0.2) >= 0.2.0
+ BuildRequires:  crate(ppv-lite86-0.2) >= 0.2.21
+ BuildRequires:  crate(prettyplease-0.2) >= 0.2.37
+-BuildRequires:  crate(primefield-0.14.0-rc.7) >= 0.14.0-rc.7
+-BuildRequires:  crate(primeorder-0.14.0-rc.7) >= 0.14.0-rc.7
++BuildRequires:  crate(primefield-0.14.0-rc.11) >= 0.14.0-rc.11
++BuildRequires:  crate(primeorder-0.14.0-rc.11) >= 0.14.0-rc.11
+ BuildRequires:  crate(proc-macro-error-attr2-2) >= 2.0.0
+ BuildRequires:  crate(proc-macro-error2-2) >= 2.0.1
+ BuildRequires:  crate(proc-macro2-1) >= 1.0.106
+@@ -365,7 +373,7 @@
+ BuildRequires:  crate(qoi-0.4) >= 0.4.1
+ BuildRequires:  crate(quantette-0.5) >= 0.5.1
+ BuildRequires:  crate(quick-error-2) >= 2.0.1
+-BuildRequires:  crate(quick-xml-0.39) >= 0.39.3
++BuildRequires:  crate(quick-xml-0.39) >= 0.39.4
+ BuildRequires:  crate(quote-1) >= 1.0.45
+ BuildRequires:  crate(r-efi-5) >= 5.3.0
+ BuildRequires:  crate(r-efi-6) >= 6.0.0
+@@ -378,13 +386,13 @@
+ BuildRequires:  crate(rand-core-0.10) >= 0.10.1
+ BuildRequires:  crate(rand-core-0.6) >= 0.6.4
+ BuildRequires:  crate(rand-core-0.9) >= 0.9.5
+-BuildRequires:  crate(ratatui-0.30) >= 0.30.0
+-BuildRequires:  crate(ratatui-core-0.1) >= 0.1.0
+-BuildRequires:  crate(ratatui-crossterm-0.1) >= 0.1.0
+-BuildRequires:  crate(ratatui-macros-0.7) >= 0.7.0
+-BuildRequires:  crate(ratatui-termion-0.1) >= 0.1.0
+-BuildRequires:  crate(ratatui-termwiz-0.1) >= 0.1.0
+-BuildRequires:  crate(ratatui-widgets-0.3) >= 0.3.0
++BuildRequires:  crate(ratatui-0.30) >= 0.30.1
++BuildRequires:  crate(ratatui-core-0.1) >= 0.1.1
++BuildRequires:  crate(ratatui-crossterm-0.1) >= 0.1.1
++BuildRequires:  crate(ratatui-macros-0.7) >= 0.7.1
++BuildRequires:  crate(ratatui-termion-0.1) >= 0.1.1
++BuildRequires:  crate(ratatui-termwiz-0.1) >= 0.1.1
++BuildRequires:  crate(ratatui-widgets-0.3) >= 0.3.1
+ BuildRequires:  crate(rav1e-0.8) >= 0.8.1
+ BuildRequires:  crate(ravif-0.13) >= 0.13.0
+ BuildRequires:  crate(rayon-1) >= 1.12.0
+@@ -396,18 +404,16 @@
+ BuildRequires:  crate(regex-1) >= 1.12.3
+ BuildRequires:  crate(regex-automata-0.4) >= 0.4.14
+ BuildRequires:  crate(regex-syntax-0.8) >= 0.8.10
+-BuildRequires:  crate(rfc6979-0.5.0-rc.5) >= 0.5.0-rc.5
++BuildRequires:  crate(rfc6979-0.5) >= 0.5.0
+ BuildRequires:  crate(rgb-0.8) >= 0.8.53
+ BuildRequires:  crate(ring-0.17) >= 0.17.14
+ BuildRequires:  crate(rsa-0.10.0-rc.16) >= 0.10.0-rc.16
+-BuildRequires:  crate(russh-0.60) >= 0.60.2
+-BuildRequires:  crate(russh-cryptovec-0.59) >= 0.59.0
++BuildRequires:  crate(russh-0.60) >= 0.60.3
++BuildRequires:  crate(russh-cryptovec-0.60) >= 0.60.3
+ BuildRequires:  crate(russh-util-0.52) >= 0.52.0
+ BuildRequires:  crate(rustc-demangle-0.1) >= 0.1.27
+ BuildRequires:  crate(rustc-hash-2) >= 2.1.2
+ BuildRequires:  crate(rustc-version-0.4) >= 0.4.1
+-BuildRequires:  crate(rustcrypto-ff-0.14.0-rc.1) >= 0.14.0-rc.1
+-BuildRequires:  crate(rustcrypto-group-0.14.0-rc.1) >= 0.14.0-rc.1
+ BuildRequires:  crate(rustix-0.38) >= 0.38.44
+ BuildRequires:  crate(rustix-1) >= 1.1.4
+ BuildRequires:  crate(rustversion-1) >= 1.0.22
+@@ -424,11 +430,11 @@
+ BuildRequires:  crate(serde-1) >= 1.0.228
+ BuildRequires:  crate(serde-core-1) >= 1.0.228
+ BuildRequires:  crate(serde-derive-1) >= 1.0.228
+-BuildRequires:  crate(serde-json-1) >= 1.0.149
++BuildRequires:  crate(serde-json-1) >= 1.0.150
+ BuildRequires:  crate(serde-spanned-1) >= 1.1.1
+ BuildRequires:  crate(serde-value-0.7) >= 0.7.0
+-BuildRequires:  crate(serde-with-3) >= 3.19.0
+-BuildRequires:  crate(serde-with-macros-3) >= 3.19.0
++BuildRequires:  crate(serde-with-3) >= 3.20.0
++BuildRequires:  crate(serde-with-macros-3) >= 3.20.0
+ BuildRequires:  crate(serdect-0.4) >= 0.4.3
+ BuildRequires:  crate(sha1-0.10) >= 0.10.6
+ BuildRequires:  crate(sha1-0.11) >= 0.11.0
+@@ -436,7 +442,7 @@
+ BuildRequires:  crate(sha2-0.11) >= 0.11.0
+ BuildRequires:  crate(sha3-0.11) >= 0.11.0
+ BuildRequires:  crate(sharded-slab-0.1) >= 0.1.7
+-BuildRequires:  crate(shlex-1) >= 1.3.0
++BuildRequires:  crate(shlex-2) >= 2.0.1
+ BuildRequires:  crate(signal-hook-0.3) >= 0.3.18
+ BuildRequires:  crate(signal-hook-0.4) >= 0.4.4
+ BuildRequires:  crate(signal-hook-mio-0.2) >= 0.2.5
+@@ -451,15 +457,13 @@
+ BuildRequires:  crate(smallvec-1) >= 1.15.1
+ BuildRequires:  crate(socket2-0.6) >= 0.6.3
+ BuildRequires:  crate(spin-0.9) >= 0.9.8
+-BuildRequires:  crate(spki-0.8.0-rc.4) >= 0.8.0-rc.4
++BuildRequires:  crate(spki-0.8) >= 0.8.0
+ BuildRequires:  crate(ssh-cipher-0.2) >= 0.2.0
+ BuildRequires:  crate(ssh-encoding-0.2) >= 0.2.0
+ BuildRequires:  crate(stable-deref-trait-1) >= 1.2.1
+ BuildRequires:  crate(static-assertions-1) >= 1.1.0
+ BuildRequires:  crate(strsim-0.11) >= 0.11.1
+-BuildRequires:  crate(strum-0.27) >= 0.27.2
+ BuildRequires:  crate(strum-0.28) >= 0.28.0
+-BuildRequires:  crate(strum-macros-0.27) >= 0.27.2
+ BuildRequires:  crate(strum-macros-0.28) >= 0.28.0
+ BuildRequires:  crate(subtle-2) >= 2.6.1
+ BuildRequires:  crate(symlink-0.1) >= 0.1.0
+@@ -477,19 +481,21 @@
+ BuildRequires:  crate(thiserror-impl-2) >= 2.0.18
+ BuildRequires:  crate(thread-local-1) >= 1.1.9
+ BuildRequires:  crate(tiff-0.11) >= 0.11.3
+-BuildRequires:  crate(tikv-jemalloc-sys-0.6) >= 0.6.1+5.3.0-1-ge13ca993e8ccb9ba9847cc330696e02839f328f7
++BuildRequires:  crate(tikv-jemalloc-sys-0.6) >= 0.6.1
+ BuildRequires:  crate(tikv-jemallocator-0.6) >= 0.6.1
+ BuildRequires:  crate(time-0.3) >= 0.3.47
+ BuildRequires:  crate(time-core-0.1) >= 0.1.8
+ BuildRequires:  crate(time-macros-0.2) >= 0.2.27
+-BuildRequires:  crate(tokio-1) >= 1.52.2
++BuildRequires:  crate(tinyvec-1) >= 1.11.0
++BuildRequires:  crate(tinyvec-macros-0.1) >= 0.1.1
++BuildRequires:  crate(tokio-1) >= 1.52.3
+ BuildRequires:  crate(tokio-macros-2) >= 2.7.0
+ BuildRequires:  crate(tokio-stream-0.1) >= 0.1.18
+ BuildRequires:  crate(tokio-util-0.7) >= 0.7.18
+-BuildRequires:  crate(toml-1) >= 1.1.2+spec-1.1.0
+-BuildRequires:  crate(toml-datetime-1) >= 1.1.1+spec-1.1.0
+-BuildRequires:  crate(toml-parser-1) >= 1.1.2+spec-1.1.0
+-BuildRequires:  crate(toml-writer-1) >= 1.1.1+spec-1.1.0
++BuildRequires:  crate(toml-1) >= 1.1.2
++BuildRequires:  crate(toml-datetime-1) >= 1.1.1
++BuildRequires:  crate(toml-parser-1) >= 1.1.2
++BuildRequires:  crate(toml-writer-1) >= 1.1.1
+ BuildRequires:  crate(tracing-0.1) >= 0.1.44
+ BuildRequires:  crate(tracing-appender-0.2) >= 0.2.5
+ BuildRequires:  crate(tracing-attributes-0.1) >= 0.1.31
+@@ -500,7 +506,7 @@
+ BuildRequires:  crate(twox-hash-2) >= 2.1.2
+ BuildRequires:  crate(typed-path-0.12) >= 0.12.3
+ BuildRequires:  crate(typeid-1) >= 1.0.3
+-BuildRequires:  crate(typenum-1) >= 1.20.0
++BuildRequires:  crate(typenum-1) >= 1.20.1
+ BuildRequires:  crate(ucd-trie-0.1) >= 0.1.7
+ BuildRequires:  crate(unicode-ident-1) >= 1.0.24
+ BuildRequires:  crate(unicode-segmentation-1) >= 1.13.2
+@@ -512,7 +518,7 @@
+ BuildRequires:  crate(untrusted-0.9) >= 0.9.0
+ BuildRequires:  crate(urlencoding-2) >= 2.1.3
+ BuildRequires:  crate(utf8parse-0.2) >= 0.2.2
+-BuildRequires:  crate(uuid-1) >= 1.23.1
++BuildRequires:  crate(uuid-1) >= 1.23.2
+ BuildRequires:  crate(uzers-0.12) >= 0.12.2
+ BuildRequires:  crate(v-frame-0.3) >= 0.3.9
+ BuildRequires:  crate(valuable-0.1) >= 0.1.1
+@@ -522,14 +528,14 @@
+ BuildRequires:  crate(version-check-0.9) >= 0.9.5
+ BuildRequires:  crate(vtparse-0.6) >= 0.6.2
+ BuildRequires:  crate(walkdir-2) >= 2.5.0
+-BuildRequires:  crate(wasi-0.11) >= 0.11.1+wasi-snapshot-preview1
+-BuildRequires:  crate(wasip2-1) >= 1.0.3+wasi-0.2.9
+-BuildRequires:  crate(wasip3-0.4) >= 0.4.0+wasi-0.3.0-rc-2026-01-06
+-BuildRequires:  crate(wasm-bindgen-0.2) >= 0.2.120
+-BuildRequires:  crate(wasm-bindgen-futures-0.4) >= 0.4.70
+-BuildRequires:  crate(wasm-bindgen-macro-0.2) >= 0.2.120
+-BuildRequires:  crate(wasm-bindgen-macro-support-0.2) >= 0.2.120
+-BuildRequires:  crate(wasm-bindgen-shared-0.2) >= 0.2.120
++BuildRequires:  crate(wasi-0.11) >= 0.11.1
++BuildRequires:  crate(wasip2-1) >= 1.0.3
++BuildRequires:  crate(wasip3-0.4) >= 0.4.0
++BuildRequires:  crate(wasm-bindgen-0.2) >= 0.2.121
++BuildRequires:  crate(wasm-bindgen-futures-0.4) >= 0.4.71
++BuildRequires:  crate(wasm-bindgen-macro-0.2) >= 0.2.121
++BuildRequires:  crate(wasm-bindgen-macro-support-0.2) >= 0.2.121
++BuildRequires:  crate(wasm-bindgen-shared-0.2) >= 0.2.121
+ BuildRequires:  crate(wasm-encoder-0.244) >= 0.244.0
+ BuildRequires:  crate(wasm-metadata-0.244) >= 0.244.0
+ BuildRequires:  crate(wasmparser-0.244) >= 0.244.0
+@@ -584,7 +590,7 @@
+ BuildRequires:  crate(windows-x86-64-gnullvm-0.53) >= 0.53.1
+ BuildRequires:  crate(windows-x86-64-msvc-0.52) >= 0.52.6
+ BuildRequires:  crate(windows-x86-64-msvc-0.53) >= 0.53.1
+-BuildRequires:  crate(winnow-1) >= 1.0.2
++BuildRequires:  crate(winnow-1) >= 1.0.3
+ BuildRequires:  crate(wit-bindgen-0.51) >= 0.51.0
+ BuildRequires:  crate(wit-bindgen-0.57) >= 0.57.1
+ BuildRequires:  crate(wit-bindgen-core-0.51) >= 0.51.0
+@@ -592,32 +598,66 @@
+ BuildRequires:  crate(wit-bindgen-rust-macro-0.51) >= 0.51.0
+ BuildRequires:  crate(wit-component-0.244) >= 0.244.0
+ BuildRequires:  crate(wit-parser-0.244) >= 0.244.0
++BuildRequires:  crate(wnaf-0.14.0-pre.0) >= 0.14.0-pre.0
+ BuildRequires:  crate(wyz-0.5) >= 0.5.1
+ BuildRequires:  crate(y4m-0.8) >= 0.8.0
+ BuildRequires:  crate(yazi-prebuilt-0.1) >= 0.1.0
+-BuildRequires:  crate(zerocopy-0.8) >= 0.8.48
+-BuildRequires:  crate(zerocopy-derive-0.8) >= 0.8.48
++BuildRequires:  crate(zerocopy-0.8) >= 0.8.50
++BuildRequires:  crate(zerocopy-derive-0.8) >= 0.8.50
+ BuildRequires:  crate(zeroize-1) >= 1.8.2
+ BuildRequires:  crate(zmij-1) >= 1.0.21
+ BuildRequires:  crate(zune-core-0.5) >= 0.5.1
+ BuildRequires:  crate(zune-inflate-0.2) >= 0.2.54
+-BuildRequires:  crate(zune-jpeg-0.5) >= 0.5.15
++BuildRequires:  crate(zune-jpeg-0.5) >= 0.5.1
++BuildRequires:  crate(ratatui-termina-0.1) >= 0.1.0
++# Use our jemalloc instead of vendored one for rva23
++BuildRequires:  pkgconfig(jemalloc)
++
++Requires:       file
+ 
+ %description
+-Yazi file manager
++Yazi is a terminal file manager written in Rust, based on non-blocking async I/O.
++It provides a fast and customizable file management experience for terminal
++workflows.
+ 
+ %build -p
++export CARGO_FEATURE_UNPREFIXED_MALLOC_ON_SUPPORTED_PLATFORMS=1
++export JEMALLOC_OVERRIDE=%{_libdir}/libjemalloc.so
++# We need these shell completions to be generated during build
++export YAZI_GEN_COMPLETIONS=1
+ 
+-%install
+-install -Dm0755 target/release/ya %{buildroot}%{_bindir}/ya
++%install -a
+ install -Dm0755 target/release/yazi %{buildroot}%{_bindir}/yazi
+-install -Dm0755 target/release/yazi-build %{buildroot}%{_bindir}/yazi-build
++install -Dm0755 target/release/ya %{buildroot}%{_bindir}/ya
++
++install -Dm0644 yazi-boot/completions/yazi.bash %{buildroot}%{_datadir}/bash-completion/completions/yazi
++install -Dm0644 yazi-cli/completions/ya.bash %{buildroot}%{_datadir}/bash-completion/completions/ya
++install -Dm0644 yazi-boot/completions/yazi.fish %{buildroot}%{_datadir}/fish/vendor_completions.d/yazi.fish
++install -Dm0644 yazi-cli/completions/ya.fish %{buildroot}%{_datadir}/fish/vendor_completions.d/ya.fish
++install -Dm0644 yazi-boot/completions/_yazi %{buildroot}%{_datadir}/zsh/site-functions/_yazi
++install -Dm0644 yazi-cli/completions/_ya %{buildroot}%{_datadir}/zsh/site-functions/_ya
++
++install -Dm0644 assets/yazi.desktop %{buildroot}%{_datadir}/applications/yazi.desktop
++install -Dm0644 assets/logo.png %{buildroot}%{_datadir}/pixmaps/yazi.png
++
++%check
++desktop-file-validate %{buildroot}%{_datadir}/applications/yazi.desktop
++target/release/yazi --version
++target/release/ya --version
+ 
+ %files
+-%doc README.md
++%doc README.md CHANGELOG.md
++%license LICENSE LICENSE-ICONS
+ %{_bindir}/ya
+ %{_bindir}/yazi
+-%{_bindir}/yazi-build
++%{_datadir}/applications/yazi.desktop
++%{_datadir}/bash-completion/completions/ya
++%{_datadir}/bash-completion/completions/yazi
++%{_datadir}/fish/vendor_completions.d/ya.fish
++%{_datadir}/fish/vendor_completions.d/yazi.fish
++%{_datadir}/pixmaps/yazi.png
++%{_datadir}/zsh/site-functions/_ya
++%{_datadir}/zsh/site-functions/_yazi
+ 
+ %changelog
+ %autochangelog
