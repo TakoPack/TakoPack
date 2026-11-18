@@ -12,7 +12,9 @@ use semver::Version;
 use takopack_core::errors::Result;
 use takopack_core::util::calculate_compat_version;
 use takopack_rust::cargo::source::CargoSource;
-use takopack_rust::cargo::{DependencyKind, Output, OutputDependency, OutputPackage, Process};
+use takopack_rust::cargo::{
+    Dependency, DependencyKind, Ecosystem, Output, Package, Process, TargetKind,
+};
 use tempfile::TempDir;
 
 /// Load `source` and print the formatted [`Output`](takopack_rust::cargo::Output).
@@ -47,19 +49,19 @@ fn render(output: &Output, color: bool) -> String {
         "archive",
         &output.source.path.display().to_string(),
     );
-    source_field(&mut out, color, "sha256", &output.source.checksum);
+    source_field(
+        &mut out,
+        color,
+        "sha256",
+        output.source.checksum.as_deref().unwrap_or("(none)"),
+    );
     source_field(
         &mut out,
         color,
         "url",
         output.source.url.as_deref().unwrap_or("(none)"),
     );
-    source_field(
-        &mut out,
-        color,
-        "root",
-        &output.workspace_root.display().to_string(),
-    );
+    source_field(&mut out, color, "root", &output.root.display().to_string());
     writeln!(out).unwrap();
 
     writeln!(
@@ -90,11 +92,15 @@ fn render(output: &Output, color: bool) -> String {
     out
 }
 
-fn render_package(out: &mut String, color: bool, package: &OutputPackage) {
+fn render_package(out: &mut String, color: bool, package: &Package) {
     let mut header = format!(
         "  {} {}",
-        bold(&package.name, Color::Cyan, color),
-        paint(&package.version.to_string(), Color::Yellow, color)
+        bold(&package.base.identity.name, Color::Cyan, color),
+        paint(
+            &package.base.identity.version.to_string(),
+            Color::Yellow,
+            color
+        )
     );
     let badges = badges(color, package);
     if !badges.is_empty() {
@@ -103,7 +109,12 @@ fn render_package(out: &mut String, color: bool, package: &OutputPackage) {
     }
     writeln!(out, "{header}").unwrap();
 
-    if let Some(description) = &package.description {
+    if let Some(description) = package.base.description.description.as_deref().or(package
+        .base
+        .description
+        .summary
+        .as_deref())
+    {
         writeln!(
             out,
             "    {}",
@@ -112,23 +123,25 @@ fn render_package(out: &mut String, color: bool, package: &OutputPackage) {
         .unwrap();
     }
 
-    if let Some(rust_version) = &package.rust_version {
+    if let Ecosystem::Rust(rust) = &package.ecosystem
+        && let Some(rust_version) = &rust.rust_version
+    {
         package_field(out, color, "rust-version", &rust_version.to_string());
     }
-    match &package.license {
+    match &package.base.description.license {
         Some(license) => package_field(out, color, "license", license),
         None => package_field(out, color, "license", &missing(color)),
     }
-    if let Some(homepage) = &package.homepage {
-        package_field(out, color, "homepage", homepage);
+    if let Some(url) = &package.base.description.url {
+        package_field(out, color, "url", url);
     }
-    if let Some(repository) = &package.repository {
-        package_field(out, color, "repository", repository);
+    if let Some(vcs) = &package.base.description.vcs {
+        package_field(out, color, "vcs", vcs);
     }
-    if let Some(readme) = &package.readme {
+    if let Some(readme) = &package.base.readme {
         package_field(out, color, "readme", &readme.display().to_string());
     }
-    if let Some(license_file) = &package.license_file {
+    if let Some(license_file) = &package.base.license_file {
         package_field(
             out,
             color,
@@ -136,20 +149,23 @@ fn render_package(out: &mut String, color: bool, package: &OutputPackage) {
             &license_file.display().to_string(),
         );
     }
-    if let Some(links) = &package.links {
+    if let Ecosystem::Rust(rust) = &package.ecosystem
+        && let Some(links) = &rust.links
+    {
         package_field(out, color, "links", links);
     }
-    let bins = if package.bins.is_empty() {
+    let bins = package_bins(package);
+    let bins = if bins.is_empty() {
         missing(color)
     } else {
-        paint(&package.bins.join(", "), Color::Green, color)
+        paint(&bins.join(", "), Color::Green, color)
     };
     package_field(out, color, "binaries", &bins);
 
     writeln!(out).unwrap();
     writeln!(out, "    {}", bold("GRAPH", Color::Cyan, color)).unwrap();
-    render_node(out, color, "base", &[], &package.base_dependencies);
-    for feature in &package.features {
+    render_node(out, color, "base", &[], &package.base.dependencies);
+    for feature in &package.base.features {
         let requires: Vec<String> = feature
             .features
             .iter()
@@ -158,7 +174,7 @@ fn render_package(out: &mut String, color: bool, package: &OutputPackage) {
             .collect();
         render_node(out, color, &feature.name, &requires, &feature.dependencies);
     }
-    if !package.features.is_empty() {
+    if !package.base.features.is_empty() {
         writeln!(
             out,
             "      {}",
@@ -173,7 +189,7 @@ fn render_node(
     color: bool,
     name: &str,
     requires: &[String],
-    dependencies: &[OutputDependency],
+    dependencies: &[Dependency],
 ) {
     let mut header = format!("      {}", feature_label(color, name));
     if !requires.is_empty() {
@@ -230,16 +246,37 @@ fn package_field(out: &mut String, color: bool, label: &str, value: &str) {
     .unwrap();
 }
 
-fn badges(color: bool, package: &OutputPackage) -> String {
+fn package_bins(package: &Package) -> Vec<String> {
+    package
+        .base
+        .targets
+        .iter()
+        .filter(|target| target.kind == TargetKind::Binary)
+        .map(|target| target.name.clone())
+        .collect()
+}
+
+fn badges(color: bool, package: &Package) -> String {
     let mut badges = Vec::new();
-    if package.is_lib {
+    if package
+        .base
+        .targets
+        .iter()
+        .any(|target| target.kind == TargetKind::Library)
+    {
         badges.push("[lib]".to_owned());
     }
-    if package.is_proc_macro {
+    if package
+        .base
+        .targets
+        .iter()
+        .any(|target| target.kind == TargetKind::ProcMacro)
+    {
         badges.push("[proc-macro]".to_owned());
     }
-    if !package.bins.is_empty() {
-        badges.push(format!("[bins: {}]", package.bins.join(", ")));
+    let bins = package_bins(package);
+    if !bins.is_empty() {
+        badges.push(format!("[bins: {}]", bins.join(", ")));
     }
     if badges.is_empty() {
         return paint("[no targets]", Color::DarkGray, color);
@@ -293,7 +330,7 @@ pub(crate) fn normalize_feature_name(feature: &str) -> String {
 }
 
 /// Capabilities required by one dependency, without the version constraint.
-pub(crate) fn dependency_capabilities(dependency: &OutputDependency) -> Vec<String> {
+pub(crate) fn dependency_capabilities(dependency: &Dependency) -> Vec<String> {
     let base = capability_name(dependency);
     dependency_features(dependency)
         .into_iter()
@@ -305,7 +342,7 @@ pub(crate) fn dependency_capabilities(dependency: &OutputDependency) -> Vec<Stri
 }
 
 /// Capabilities required by one dependency, including the version constraint.
-fn dependency_requirements(dependency: &OutputDependency) -> Vec<String> {
+fn dependency_requirements(dependency: &Dependency) -> Vec<String> {
     let version = dependency
         .lower_bound
         .as_ref()
@@ -318,7 +355,7 @@ fn dependency_requirements(dependency: &OutputDependency) -> Vec<String> {
         .collect()
 }
 
-fn capability_name(dependency: &OutputDependency) -> String {
+fn capability_name(dependency: &Dependency) -> String {
     let base = normalize_name(&dependency.package_name);
     match dependency.lower_bound.as_ref() {
         Some(version) => format!("{base}-{}", capability_suffix(version)),
@@ -337,7 +374,7 @@ fn capability_suffix(version: &Version) -> String {
     }
 }
 
-fn dependency_features(dependency: &OutputDependency) -> Vec<Option<String>> {
+fn dependency_features(dependency: &Dependency) -> Vec<Option<String>> {
     let mut features = Vec::new();
 
     if dependency.kind == DependencyKind::Build {
@@ -372,8 +409,12 @@ fn dependency_features(dependency: &OutputDependency) -> Vec<Option<String>> {
 mod tests {
     use std::path::PathBuf;
 
-    use takopack_rust::cargo::source::ArchiveMetadata;
-    use takopack_rust::cargo::{DependencySource, OutputFeature};
+    use semver::VersionReq;
+    use takopack_rust::cargo::{
+        Dependency, DependencySource, Ecosystem, Feature, Output, Package, PackageBase,
+        PackageDescription, PackageIdentity, RustPackage, SourceArtifact, Target, TargetKind,
+        VersionRequirement,
+    };
 
     use super::*;
 
@@ -386,27 +427,23 @@ mod tests {
         features: &[&str],
         default_features: bool,
         lower_bound: &str,
-    ) -> OutputDependency {
-        OutputDependency {
+    ) -> Dependency {
+        Dependency {
             package_name: package_name.to_owned(),
             features: features
                 .iter()
                 .map(|feature| (*feature).to_owned())
                 .collect(),
             default_features,
+            requirement: VersionRequirement::Semver(VersionReq::parse("*").unwrap()),
             lower_bound: Some(version(lower_bound)),
-            rpm_range: None,
             kind: DependencyKind::Normal,
             source: DependencySource::CratesIo,
         }
     }
 
-    fn feature(
-        name: &str,
-        features: &[&str],
-        dependencies: Vec<OutputDependency>,
-    ) -> OutputFeature {
-        OutputFeature {
+    fn feature(name: &str, features: &[&str], dependencies: Vec<Dependency>) -> Feature {
+        Feature {
             name: name.to_owned(),
             features: features
                 .iter()
@@ -417,57 +454,71 @@ mod tests {
     }
 
     fn output() -> Output {
-        let package = OutputPackage {
-            name: "serde".to_owned(),
-            version: version("1.0.229"),
-            rust_version: Some(version("1.56.0")),
-            description: Some("A generic serialization/deserialization framework".to_owned()),
-            license: Some("MIT OR Apache-2.0".to_owned()),
-            license_file: None,
-            readme: Some(PathBuf::from("crates-io.md")),
-            homepage: Some("https://serde.rs".to_owned()),
-            repository: Some("https://github.com/serde-rs/serde".to_owned()),
-            links: None,
-            is_lib: true,
-            is_proc_macro: false,
-            bins: Vec::new(),
-            base_dependencies: vec![dependency("serde_core", &["result"], false, "1.0.229")],
-            features: vec![
-                feature(
-                    "default",
-                    &["", "std"],
-                    vec![dependency(
-                        "serde_core",
-                        &["result", "std"],
-                        false,
-                        "1.0.229",
-                    )],
-                ),
-                feature(
-                    "derive",
-                    &["", "serde_derive"],
-                    vec![dependency("serde_derive", &[], true, "1.0.0")],
-                ),
-                feature(
-                    "std",
-                    &[""],
-                    vec![dependency(
-                        "serde_core",
-                        &["result", "std"],
-                        false,
-                        "1.0.229",
-                    )],
-                ),
-            ],
+        let package = Package {
+            base: PackageBase {
+                identity: PackageIdentity {
+                    name: "serde".to_owned(),
+                    version: version("1.0.229"),
+                },
+                description: PackageDescription {
+                    summary: None,
+                    license: Some("MIT OR Apache-2.0".to_owned()),
+                    url: Some("https://serde.rs".to_owned()),
+                    vcs: Some("https://github.com/serde-rs/serde".to_owned()),
+                    description: Some(
+                        "A generic serialization/deserialization framework".to_owned(),
+                    ),
+                },
+                targets: vec![Target {
+                    name: "serde".to_owned(),
+                    kind: TargetKind::Library,
+                    path: None,
+                }],
+                dependencies: vec![dependency("serde_core", &["result"], false, "1.0.229")],
+                features: vec![
+                    feature(
+                        "default",
+                        &["", "std"],
+                        vec![dependency(
+                            "serde_core",
+                            &["result", "std"],
+                            false,
+                            "1.0.229",
+                        )],
+                    ),
+                    feature(
+                        "derive",
+                        &["", "serde_derive"],
+                        vec![dependency("serde_derive", &[], true, "1.0.0")],
+                    ),
+                    feature(
+                        "std",
+                        &[""],
+                        vec![dependency(
+                            "serde_core",
+                            &["result", "std"],
+                            false,
+                            "1.0.229",
+                        )],
+                    ),
+                ],
+                readme: Some(PathBuf::from("crates-io.md")),
+                license_file: None,
+            },
+            ecosystem: Ecosystem::Rust(RustPackage {
+                rust_version: Some(version("1.56.0")),
+                links: None,
+            }),
         };
 
         Output {
-            source: ArchiveMetadata {
+            source: SourceArtifact {
                 path: PathBuf::from("/tmp/serde-1.0.229.crate"),
-                checksum: "deadbeef".to_owned(),
+                filename: Some("serde-1.0.229.crate".to_owned()),
+                checksum: Some("deadbeef".to_owned()),
                 url: Some("https://static.crates.io/crates/serde/serde-1.0.229.crate".to_owned()),
             },
-            workspace_root: PathBuf::from("/tmp/serde-1.0.229"),
+            root: PathBuf::from("/tmp/serde-1.0.229"),
             packages: vec![package],
         }
     }

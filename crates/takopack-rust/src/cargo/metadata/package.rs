@@ -4,11 +4,14 @@ use std::path::PathBuf;
 
 use cargo_metadata::{Package, Source};
 
+#[cfg(test)]
+use super::target::TargetKind;
+
 use super::{
     dependency::{self, Dependencies, Dependency},
     feature::{self, FeatureClosure, FeatureGraph},
     platform::TargetProfile,
-    target::{self, Target, TargetKind},
+    target::{self, Target},
 };
 
 /// Rust edition declared by a package.
@@ -148,11 +151,13 @@ impl PackageMetadata {
     }
 
     /// Whether the package exposes a library target.
+    #[cfg(test)]
     pub fn is_lib(&self) -> bool {
         self.targets.iter().any(Target::is_library)
     }
 
     /// Whether the package exposes a procedural macro target.
+    #[cfg(test)]
     pub fn is_proc_macro(&self) -> bool {
         self.targets
             .iter()
@@ -160,6 +165,7 @@ impl PackageMetadata {
     }
 
     /// Binary target names, sorted and deduplicated.
+    #[cfg(test)]
     pub fn bin_targets(&self) -> Vec<&str> {
         let mut names: Vec<&str> = self
             .targets

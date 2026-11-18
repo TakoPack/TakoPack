@@ -19,8 +19,7 @@
 //!   blank strings normalized to `None`.
 //! - Build targets (all cargo kinds preserved).
 //! - Dependencies (all kinds and platforms), with `lower_bound`, an
-//!   RPM-consumable `rpm_range` for stable requirements, and `enabled` for the
-//!   Linux/x86_64 target.
+//!   `lower_bound` and `enabled` for the Linux/x86_64 target.
 //! - The feature graph, including the synthetic base node (`""`) and a
 //!   `default` node.
 //!
@@ -34,14 +33,14 @@ mod dependency;
 mod feature;
 mod package;
 mod platform;
-mod target;
+pub(crate) mod target;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
 
 use cargo_metadata::{Metadata, Package};
 
-pub use dependency::{Dependency, DependencyKind, VersionComparator, VersionOp, VersionRange};
+pub use dependency::{Dependency, DependencyKind};
 pub use feature::FeatureClosure;
 pub use package::PackageMetadata;
 
@@ -333,19 +332,6 @@ mod tests {
         assert_eq!(
             renamed.lower_bound,
             Some(semver::Version::parse("1.2.3").unwrap())
-        );
-        assert_eq!(
-            renamed.rpm_range,
-            Some(VersionRange::Comparators(vec![
-                VersionComparator {
-                    op: VersionOp::Ge,
-                    version: semver::Version::parse("1.2.3").unwrap(),
-                },
-                VersionComparator {
-                    op: VersionOp::Lt,
-                    version: semver::Version::parse("2.0.0").unwrap(),
-                },
-            ]))
         );
 
         let windows = app.dependencies.by_toml_name("win").next().unwrap();

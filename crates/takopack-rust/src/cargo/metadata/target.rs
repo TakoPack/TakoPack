@@ -61,6 +61,16 @@ impl Target {
     pub fn is_library(&self) -> bool {
         self.kinds.iter().any(TargetKind::is_library)
     }
+
+    /// Whether this target is a binary target.
+    pub fn is_binary(&self) -> bool {
+        self.kinds.iter().any(|kind| *kind == TargetKind::Bin)
+    }
+
+    /// Whether this target is a procedural macro target.
+    pub fn is_proc_macro(&self) -> bool {
+        self.kinds.iter().any(|kind| *kind == TargetKind::ProcMacro)
+    }
 }
 
 /// Parse every target of `package`, sorted by name.

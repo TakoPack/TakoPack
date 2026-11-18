@@ -162,7 +162,7 @@ mod tests {
         let mut names: Vec<&str> = output
             .packages
             .iter()
-            .map(|package| package.name.as_str())
+            .map(|package| package.base.identity.name.as_str())
             .collect();
         names.sort_unstable();
         assert_eq!(names, vec!["a", "b"]);

@@ -12,9 +12,7 @@ use semver::Version;
 use takopack_core::errors::Result;
 use takopack_core::util::calculate_compat_version;
 use takopack_rust::cargo::source::CargoSource;
-use takopack_rust::cargo::{
-    DependencySource, Output, OutputDependency, OutputFeature, OutputPackage, Process,
-};
+use takopack_rust::cargo::{Dependency, DependencySource, Feature, Output, Package, Process};
 
 use super::output::{dependency_capabilities, normalize_feature_name, normalize_name};
 use tempfile::TempDir;
@@ -58,23 +56,26 @@ fn render_specs(output: &Output) -> String {
     specs
 }
 
-fn render_spec(output: &Output, package: &OutputPackage) -> String {
-    let crate_name = package.name.as_str();
+fn render_spec(output: &Output, package: &Package) -> String {
+    let crate_name = package.base.identity.name.as_str();
     let normalized_name = normalize_name(crate_name);
-    let compat = calculate_compat_version(&package.version);
+    let compat = calculate_compat_version(&package.base.identity.version);
     let pkgname = format!("{normalized_name}-{compat}");
     let rpm_name = format!("rust-{pkgname}");
-    let full_version = package.version.to_string();
-    let rpm_version = rpm_version(&package.version);
+    let full_version = package.base.identity.version.to_string();
+    let rpm_version = rpm_version(&package.base.identity.version);
     let summary = format!("Rust crate \"{crate_name}\"");
     let license = package
+        .base
+        .description
         .license
         .clone()
         .unwrap_or_else(|| "FIXME".to_owned());
     let url = package
-        .homepage
+        .base
+        .description
+        .url
         .clone()
-        .or_else(|| package.repository.clone())
         .unwrap_or_else(|| "FIXME".to_owned());
     let description = format!("Source code for takopackized Rust crate \"{crate_name}\"");
     let feature_summary = package_summary(package);
@@ -92,7 +93,12 @@ fn render_spec(output: &Output, package: &OutputPackage) -> String {
     writeln!(spec, "Summary:        {summary}").unwrap();
     writeln!(spec, "License:        {license}").unwrap();
     writeln!(spec, "URL:            {url}").unwrap();
-    writeln!(spec, "#!RemoteAsset:  sha256:{}", output.source.checksum).unwrap();
+    writeln!(
+        spec,
+        "#!RemoteAsset:  sha256:{}",
+        output.source.checksum.as_deref().unwrap_or("FIXME")
+    )
+    .unwrap();
     writeln!(spec, "{}", source_line(output)).unwrap();
     writeln!(spec, "BuildArch:      noarch").unwrap();
     writeln!(spec, "BuildSystem:    rustcrates").unwrap();
@@ -100,7 +106,7 @@ fn render_spec(output: &Output, package: &OutputPackage) -> String {
     writeln!(spec, "BuildRequires:  rust-rpm-macros").unwrap();
     writeln!(spec).unwrap();
 
-    for dependency in &package.base_dependencies {
+    for dependency in &package.base.dependencies {
         for line in requirement_lines(dependency) {
             writeln!(spec, "{line}").unwrap();
         }
@@ -110,7 +116,7 @@ fn render_spec(output: &Output, package: &OutputPackage) -> String {
     writeln!(spec, "%description").unwrap();
     writeln!(spec, "{description}").unwrap();
 
-    for feature in merge_features(&package.features) {
+    for feature in merge_features(&package.base.features) {
         let target = feature.name;
         let target_normalized = normalize_feature_name(target);
         let mut aliases: Vec<&str> = feature.provides.iter().skip(1).copied().collect();
@@ -195,9 +201,14 @@ pub(crate) fn source_line(output: &Output) -> String {
 /// The RPM header keeps the generic `Rust crate "<name>"` summary; feature
 /// subpackages use the upstream one-line description, matching the old
 /// TakoPack spec output.
-pub(crate) fn package_summary(package: &OutputPackage) -> String {
-    let Some(description) = package.description.as_deref() else {
-        return format!("Rust crate \"{}\"", package.name);
+pub(crate) fn package_summary(package: &Package) -> String {
+    let Some(description) = package.base.description.description.as_deref().or(package
+        .base
+        .description
+        .summary
+        .as_deref())
+    else {
+        return format!("Rust crate \"{}\"", package.base.identity.name);
     };
 
     let mut text = description
@@ -222,17 +233,17 @@ pub(crate) fn package_summary(package: &OutputPackage) -> String {
     }
     let summary = text.trim_end_matches('.').trim();
     if summary.is_empty() {
-        return format!("Rust crate \"{}\"", package.name);
+        return format!("Rust crate \"{}\"", package.base.identity.name);
     }
 
     let mut chars = summary.chars();
     match chars.next() {
         Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => format!("Rust crate \"{}\"", package.name),
+        None => format!("Rust crate \"{}\"", package.base.identity.name),
     }
 }
 
-fn requirement_lines(dependency: &OutputDependency) -> Vec<String> {
+fn requirement_lines(dependency: &Dependency) -> Vec<String> {
     match &dependency.source {
         DependencySource::CratesIo | DependencySource::Path => {}
         DependencySource::Git => {
@@ -244,6 +255,12 @@ fn requirement_lines(dependency: &OutputDependency) -> Vec<String> {
         DependencySource::Registry { url } => {
             return vec![fixme(format!(
                 "dependency {:?} uses non-crates.io registry {url}; vendor it and add the required Requires.",
+                dependency.package_name
+            ))];
+        }
+        DependencySource::PyPI => {
+            return vec![fixme(format!(
+                "dependency {:?} comes from PyPI; add the required Requires.",
                 dependency.package_name
             ))];
         }
@@ -290,7 +307,7 @@ fn alias_sentence(aliases: &[&str]) -> String {
 struct FeatureSpec<'a> {
     name: &'a str,
     requires: Vec<&'a str>,
-    dependencies: &'a [OutputDependency],
+    dependencies: &'a [Dependency],
     provides: Vec<&'a str>,
     removed: bool,
 }
@@ -300,8 +317,8 @@ struct FeatureSpec<'a> {
 /// This mirrors the old TakoPack behavior: when a feature only forwards to
 /// another feature, or two features have exactly the same closure, one package
 /// provides both names. The data needed for this decision lives entirely in
-/// [`OutputFeature`].
-fn merge_features(features: &[OutputFeature]) -> Vec<FeatureSpec<'_>> {
+/// [`Feature`].
+fn merge_features(features: &[Feature]) -> Vec<FeatureSpec<'_>> {
     let mut specs: Vec<FeatureSpec<'_>> = features
         .iter()
         .map(|feature| FeatureSpec {
@@ -365,8 +382,12 @@ fn merge_features(features: &[OutputFeature]) -> Vec<FeatureSpec<'_>> {
 mod tests {
     use std::path::PathBuf;
 
-    use takopack_rust::cargo::source::ArchiveMetadata;
-    use takopack_rust::cargo::{DependencyKind, DependencySource};
+    use semver::VersionReq;
+    use takopack_rust::cargo::{
+        Dependency, DependencyKind, DependencySource, Ecosystem, Feature, Output, Package,
+        PackageBase, PackageDescription, PackageIdentity, RustPackage, SourceArtifact, Target,
+        TargetKind, VersionRequirement,
+    };
 
     use super::*;
 
@@ -379,27 +400,23 @@ mod tests {
         features: &[&str],
         default_features: bool,
         lower_bound: &str,
-    ) -> OutputDependency {
-        OutputDependency {
+    ) -> Dependency {
+        Dependency {
             package_name: package_name.to_owned(),
             features: features
                 .iter()
                 .map(|feature| (*feature).to_owned())
                 .collect(),
             default_features,
+            requirement: VersionRequirement::Semver(VersionReq::parse("*").unwrap()),
             lower_bound: Some(version(lower_bound)),
-            rpm_range: None,
             kind: DependencyKind::Normal,
             source: DependencySource::CratesIo,
         }
     }
 
-    fn feature(
-        name: &str,
-        features: &[&str],
-        dependencies: Vec<OutputDependency>,
-    ) -> OutputFeature {
-        OutputFeature {
+    fn feature(name: &str, features: &[&str], dependencies: Vec<Dependency>) -> Feature {
+        Feature {
             name: name.to_owned(),
             features: features
                 .iter()
@@ -409,95 +426,109 @@ mod tests {
         }
     }
 
-    fn package() -> OutputPackage {
-        OutputPackage {
-            name: "serde".to_owned(),
-            version: version("1.0.229"),
-            rust_version: Some(version("1.56.0")),
-            description: Some("A generic serialization/deserialization framework".to_owned()),
-            license: Some("MIT OR Apache-2.0".to_owned()),
-            license_file: None,
-            readme: Some(PathBuf::from("crates-io.md")),
-            homepage: Some("https://serde.rs".to_owned()),
-            repository: Some("https://github.com/serde-rs/serde".to_owned()),
-            links: None,
-            is_lib: true,
-            is_proc_macro: false,
-            bins: Vec::new(),
-            base_dependencies: vec![dependency("serde_core", &["result"], false, "1.0.229")],
-            features: vec![
-                feature(
-                    "alloc",
-                    &["", "alloc"],
-                    vec![dependency(
-                        "serde_core",
-                        &["alloc", "result"],
-                        false,
-                        "1.0.229",
-                    )],
-                ),
-                feature(
-                    "default",
-                    &["", "std"],
-                    vec![dependency(
-                        "serde_core",
-                        &["result", "std"],
-                        false,
-                        "1.0.229",
-                    )],
-                ),
-                feature(
-                    "derive",
-                    &["", "serde_derive"],
-                    vec![dependency("serde_derive", &[], true, "1.0.0")],
-                ),
-                feature(
-                    "rc",
-                    &["", "rc"],
-                    vec![dependency(
-                        "serde_core",
-                        &["rc", "result"],
-                        false,
-                        "1.0.229",
-                    )],
-                ),
-                feature(
-                    "serde_derive",
-                    &[""],
-                    vec![dependency("serde_derive", &[], true, "1.0.0")],
-                ),
-                feature(
-                    "std",
-                    &[""],
-                    vec![dependency(
-                        "serde_core",
-                        &["result", "std"],
-                        false,
-                        "1.0.229",
-                    )],
-                ),
-                feature(
-                    "unstable",
-                    &["", "unstable"],
-                    vec![dependency(
-                        "serde_core",
-                        &["result", "unstable"],
-                        false,
-                        "1.0.229",
-                    )],
-                ),
-            ],
+    fn package() -> Package {
+        Package {
+            base: PackageBase {
+                identity: PackageIdentity {
+                    name: "serde".to_owned(),
+                    version: version("1.0.229"),
+                },
+                description: PackageDescription {
+                    summary: None,
+                    license: Some("MIT OR Apache-2.0".to_owned()),
+                    url: Some("https://serde.rs".to_owned()),
+                    vcs: Some("https://github.com/serde-rs/serde".to_owned()),
+                    description: Some(
+                        "A generic serialization/deserialization framework".to_owned(),
+                    ),
+                },
+                targets: vec![Target {
+                    name: "serde".to_owned(),
+                    kind: TargetKind::Library,
+                    path: None,
+                }],
+                dependencies: vec![dependency("serde_core", &["result"], false, "1.0.229")],
+                features: vec![
+                    feature(
+                        "alloc",
+                        &["", "alloc"],
+                        vec![dependency(
+                            "serde_core",
+                            &["alloc", "result"],
+                            false,
+                            "1.0.229",
+                        )],
+                    ),
+                    feature(
+                        "default",
+                        &["", "std"],
+                        vec![dependency(
+                            "serde_core",
+                            &["result", "std"],
+                            false,
+                            "1.0.229",
+                        )],
+                    ),
+                    feature(
+                        "derive",
+                        &["", "serde_derive"],
+                        vec![dependency("serde_derive", &[], true, "1.0.0")],
+                    ),
+                    feature(
+                        "rc",
+                        &["", "rc"],
+                        vec![dependency(
+                            "serde_core",
+                            &["rc", "result"],
+                            false,
+                            "1.0.229",
+                        )],
+                    ),
+                    feature(
+                        "serde_derive",
+                        &[""],
+                        vec![dependency("serde_derive", &[], true, "1.0.0")],
+                    ),
+                    feature(
+                        "std",
+                        &[""],
+                        vec![dependency(
+                            "serde_core",
+                            &["result", "std"],
+                            false,
+                            "1.0.229",
+                        )],
+                    ),
+                    feature(
+                        "unstable",
+                        &["", "unstable"],
+                        vec![dependency(
+                            "serde_core",
+                            &["result", "unstable"],
+                            false,
+                            "1.0.229",
+                        )],
+                    ),
+                ],
+                readme: Some(PathBuf::from("crates-io.md")),
+                license_file: None,
+            },
+            ecosystem: Ecosystem::Rust(RustPackage {
+                rust_version: Some(version("1.56.0")),
+                links: None,
+            }),
         }
     }
 
     fn output() -> Output {
         Output {
-            source: ArchiveMetadata {
+            source: SourceArtifact {
                 path: PathBuf::from("/tmp/serde-1.0.229.crate"),
-                checksum: "deadbeef".to_owned(),
+                filename: Some("serde-1.0.229.crate".to_owned()),
+                checksum: Some("deadbeef".to_owned()),
                 url: Some("https://static.crates.io/crates/serde/serde-1.0.229.crate".to_owned()),
             },
-            workspace_root: PathBuf::from("/tmp/serde-1.0.229"),
+            root: PathBuf::from("/tmp/serde-1.0.229"),
             packages: vec![package()],
         }
     }
@@ -544,7 +575,7 @@ mod tests {
     fn renders_one_spec_per_workspace_package() {
         let mut output = output();
         let mut second = output.packages[0].clone();
-        second.name = "serde_core".to_owned();
+        second.base.identity.name = "serde_core".to_owned();
         output.packages.push(second);
 
         let specs = render_specs(&output);
