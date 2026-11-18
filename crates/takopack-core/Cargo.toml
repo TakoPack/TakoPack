@@ -13,7 +13,7 @@ jsonl = { workspace = true }
 log = { workspace = true }
 nu-ansi-term = { workspace = true }
 semver = { workspace = true }
-serde = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tar = { workspace = true }
 tempfile = { workspace = true }

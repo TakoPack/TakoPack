@@ -12,10 +12,10 @@ use std::{
 
 use crate::cargo::{
     cargo_dir::CargoDir,
-    metadata,
-    output::Output,
+    metadata, output,
     source::{Archive, CargoSource},
 };
+use takopack_core::Output;
 
 /// Loading pipeline for one source archive.
 #[derive(Debug)]
@@ -72,7 +72,7 @@ where
         let cargo_dir = CargoDir::new(extracted.root);
         let raw_metadata = cargo_dir.get_metadata_no_deps()?;
         let metadata = metadata::from_metadata(&raw_metadata)?;
-        let output = Output::new(metadata, archive.metadata().clone());
+        let output = output::from_metadata(metadata, archive.metadata());
 
         self.output.set(output).expect("output cell is empty");
         Ok(self.output.get().expect("output was just set"))
@@ -235,9 +235,12 @@ path = "lib.rs"
         {
             let output = process.load().unwrap();
             assert_eq!(output.packages.len(), 1);
-            assert_eq!(output.packages[0].name, "demo");
-            assert_eq!(output.source.checksum.len(), 64);
-            assert_eq!(process.output().unwrap().packages[0].name, "demo");
+            assert_eq!(output.packages[0].base.identity.name, "demo");
+            assert_eq!(output.source.checksum.as_deref().unwrap().len(), 64);
+            assert_eq!(
+                process.output().unwrap().packages[0].base.identity.name,
+                "demo"
+            );
         }
 
         // Loading is idempotent.

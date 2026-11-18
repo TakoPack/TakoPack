@@ -35,12 +35,6 @@ pub struct Dependency {
     /// Only lower-bound comparators (`=`, `>=`, `~`, `^`) are considered;
     /// missing minor/patch components are filled with zero.
     pub lower_bound: Option<Version>,
-    /// The requirement translated into RPM-consumable comparators.
-    ///
-    /// `None` when the translation would not be exact. Only stable versions
-    /// are translated; requirements involving pre-release versions yield
-    /// `None`.
-    pub rpm_range: Option<VersionRange>,
     /// Dependency kind.
     pub kind: DependencyKind,
     /// Whether the dependency is optional.
@@ -141,39 +135,6 @@ impl<'a> IntoIterator for &'a Dependencies {
     }
 }
 
-/// A requirement translated into RPM-consumable comparison operators.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum VersionRange {
-    /// No constraint (`*`).
-    Any,
-    /// Conjunction of comparators.
-    Comparators(Vec<VersionComparator>),
-}
-
-/// One comparison of a version range.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VersionComparator {
-    /// Comparison operator.
-    pub op: VersionOp,
-    /// Compared version.
-    pub version: Version,
-}
-
-/// Comparison operators understood by RPM.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum VersionOp {
-    /// `=`.
-    Eq,
-    /// `>`.
-    Gt,
-    /// `>=`.
-    Ge,
-    /// `<`.
-    Lt,
-    /// `<=`.
-    Le,
-}
-
 /// Parse every dependency declaration of a package.
 pub(crate) fn parse(package: &Package, target: &TargetProfile) -> Dependencies {
     package
@@ -196,7 +157,6 @@ fn parse_one(dependency: &CargoDependency, target: &TargetProfile) -> Dependency
         package_name: dependency.name.clone(),
         requirement: dependency.req.clone(),
         lower_bound: lower_bound(&dependency.req),
-        rpm_range: rpm_range(&dependency.req),
         kind: kind(dependency.kind),
         optional: dependency.optional,
         default_features: dependency.uses_default_features,
@@ -252,107 +212,6 @@ fn comparator_lower_bound(comparator: &Comparator) -> Option<Version> {
     })
 }
 
-/// Translate a requirement into RPM-consumable comparators.
-///
-/// Returns `None` for requirements that cannot be translated exactly, which
-/// currently means requirements involving pre-release versions.
-fn rpm_range(requirement: &VersionReq) -> Option<VersionRange> {
-    if requirement.comparators.is_empty() {
-        return Some(VersionRange::Any);
-    }
-
-    let mut comparators = Vec::new();
-    for comparator in &requirement.comparators {
-        comparators.extend(translate_comparator(comparator)?);
-    }
-    Some(VersionRange::Comparators(comparators))
-}
-
-fn translate_comparator(comparator: &Comparator) -> Option<Vec<VersionComparator>> {
-    if !comparator.pre.is_empty() {
-        return None;
-    }
-
-    let major = comparator.major;
-    let minor = comparator.minor;
-    let patch = comparator.patch;
-    let lower = version(major, minor.unwrap_or(0), patch.unwrap_or(0));
-
-    let comparators = match comparator.op {
-        Op::Exact => match (minor, patch) {
-            (Some(minor), Some(patch)) => {
-                vec![cmp(VersionOp::Eq, version(major, minor, patch))]
-            }
-            (Some(minor), None) => vec![
-                cmp(VersionOp::Ge, version(major, minor, 0)),
-                cmp(VersionOp::Lt, version(major, minor + 1, 0)),
-            ],
-            (None, _) => vec![
-                cmp(VersionOp::Ge, version(major, 0, 0)),
-                cmp(VersionOp::Lt, version(major + 1, 0, 0)),
-            ],
-        },
-        Op::GreaterEq => vec![cmp(VersionOp::Ge, lower)],
-        Op::Greater => match (minor, patch) {
-            (Some(minor), Some(patch)) => {
-                vec![cmp(VersionOp::Gt, version(major, minor, patch))]
-            }
-            (Some(minor), None) => {
-                vec![cmp(VersionOp::Ge, version(major, minor + 1, 0))]
-            }
-            (None, _) => vec![cmp(VersionOp::Ge, version(major + 1, 0, 0))],
-        },
-        Op::LessEq => match (minor, patch) {
-            (Some(minor), Some(patch)) => {
-                vec![cmp(VersionOp::Le, version(major, minor, patch))]
-            }
-            (Some(minor), None) => {
-                vec![cmp(VersionOp::Lt, version(major, minor + 1, 0))]
-            }
-            (None, _) => vec![cmp(VersionOp::Lt, version(major + 1, 0, 0))],
-        },
-        Op::Less => vec![cmp(VersionOp::Lt, lower)],
-        Op::Tilde => {
-            let upper = match minor {
-                Some(minor) => version(major, minor + 1, 0),
-                None => version(major + 1, 0, 0),
-            };
-            vec![cmp(VersionOp::Ge, lower), cmp(VersionOp::Lt, upper)]
-        }
-        Op::Caret => {
-            let upper = if major > 0 {
-                version(major + 1, 0, 0)
-            } else {
-                match (minor, patch) {
-                    (None, _) => version(1, 0, 0),
-                    (Some(0), Some(patch)) => version(0, 0, patch + 1),
-                    (Some(0), None) => version(0, 1, 0),
-                    (Some(minor), _) => version(0, minor + 1, 0),
-                }
-            };
-            vec![cmp(VersionOp::Ge, lower), cmp(VersionOp::Lt, upper)]
-        }
-        Op::Wildcard => {
-            let upper = match minor {
-                Some(minor) => version(major, minor + 1, 0),
-                None => version(major + 1, 0, 0),
-            };
-            vec![cmp(VersionOp::Ge, lower), cmp(VersionOp::Lt, upper)]
-        }
-        _ => return None,
-    };
-
-    Some(comparators)
-}
-
-fn version(major: u64, minor: u64, patch: u64) -> Version {
-    Version::new(major, minor, patch)
-}
-
-fn cmp(op: VersionOp, version: Version) -> VersionComparator {
-    VersionComparator { op, version }
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::{Value, json};
@@ -388,17 +247,6 @@ mod tests {
 
     fn parse_one_linux(dependency: &CargoDependency) -> Dependency {
         parse_one(dependency, &TargetProfile::default())
-    }
-
-    fn range(requirement: &str) -> Option<VersionRange> {
-        rpm_range(&VersionReq::parse(requirement).unwrap())
-    }
-
-    fn cmp(op: VersionOp, version: &str) -> VersionComparator {
-        VersionComparator {
-            op,
-            version: Version::parse(version).unwrap(),
-        }
     }
 
     #[test]
@@ -458,91 +306,6 @@ mod tests {
         assert_eq!(bound("*"), None);
         assert_eq!(bound("<2"), None);
         assert_eq!(bound(">1.2.3"), None);
-    }
-
-    #[test]
-    fn caret_ranges_are_translated() {
-        assert_eq!(
-            range("^1.2.3"),
-            Some(VersionRange::Comparators(vec![
-                cmp(VersionOp::Ge, "1.2.3"),
-                cmp(VersionOp::Lt, "2.0.0"),
-            ]))
-        );
-        assert_eq!(
-            range("^0.2.3"),
-            Some(VersionRange::Comparators(vec![
-                cmp(VersionOp::Ge, "0.2.3"),
-                cmp(VersionOp::Lt, "0.3.0"),
-            ]))
-        );
-        assert_eq!(
-            range("^0.0.3"),
-            Some(VersionRange::Comparators(vec![
-                cmp(VersionOp::Ge, "0.0.3"),
-                cmp(VersionOp::Lt, "0.0.4"),
-            ]))
-        );
-    }
-
-    #[test]
-    fn tilde_and_exact_ranges_are_translated() {
-        assert_eq!(
-            range("~1.2.3"),
-            Some(VersionRange::Comparators(vec![
-                cmp(VersionOp::Ge, "1.2.3"),
-                cmp(VersionOp::Lt, "1.3.0"),
-            ]))
-        );
-        assert_eq!(
-            range("=1.2.3"),
-            Some(VersionRange::Comparators(vec![cmp(VersionOp::Eq, "1.2.3")]))
-        );
-        assert_eq!(
-            range("=1"),
-            Some(VersionRange::Comparators(vec![
-                cmp(VersionOp::Ge, "1.0.0"),
-                cmp(VersionOp::Lt, "2.0.0"),
-            ]))
-        );
-    }
-
-    #[test]
-    fn simple_comparators_are_translated() {
-        assert_eq!(
-            range(">=1.2"),
-            Some(VersionRange::Comparators(vec![cmp(VersionOp::Ge, "1.2.0")]))
-        );
-        assert_eq!(
-            range(">1.2"),
-            Some(VersionRange::Comparators(vec![cmp(VersionOp::Ge, "1.3.0")]))
-        );
-        assert_eq!(
-            range("<2"),
-            Some(VersionRange::Comparators(vec![cmp(VersionOp::Lt, "2.0.0")]))
-        );
-        assert_eq!(
-            range("<=1.2"),
-            Some(VersionRange::Comparators(vec![cmp(VersionOp::Lt, "1.3.0")]))
-        );
-    }
-
-    #[test]
-    fn wildcard_and_any_ranges_are_translated() {
-        assert_eq!(range("*"), Some(VersionRange::Any));
-        assert_eq!(
-            range("1.*"),
-            Some(VersionRange::Comparators(vec![
-                cmp(VersionOp::Ge, "1.0.0"),
-                cmp(VersionOp::Lt, "2.0.0"),
-            ]))
-        );
-    }
-
-    #[test]
-    fn pre_release_ranges_are_not_translated() {
-        assert_eq!(range("^0.26.0-beta.1"), None);
-        assert_eq!(range("=1.2.3-rc.1"), None);
     }
 
     #[test]

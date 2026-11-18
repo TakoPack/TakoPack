@@ -10,8 +10,9 @@ pub mod output;
 pub mod process;
 pub mod source;
 
-pub use output::{
-    DependencyKind, DependencySource, Output, OutputDependency, OutputFeature, OutputPackage,
-    VersionComparator, VersionOp, VersionRange,
-};
 pub use process::Process;
+pub use takopack_core::{
+    Dependency, DependencyKind, DependencySource, Ecosystem, Feature, Output, Package, PackageBase,
+    PackageDescription, PackageIdentity, RustPackage, SourceArtifact, Target, TargetKind,
+    VersionRequirement,
+};

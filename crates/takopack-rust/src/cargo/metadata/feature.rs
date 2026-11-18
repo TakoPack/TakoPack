@@ -331,7 +331,6 @@ mod tests {
             package_name: toml_name.to_owned(),
             requirement: VersionReq::STAR,
             lower_bound: None,
-            rpm_range: None,
             kind: DependencyKind::Normal,
             optional,
             default_features: true,

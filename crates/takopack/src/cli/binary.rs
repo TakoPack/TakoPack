@@ -18,7 +18,7 @@ use anyhow::{Result, anyhow, bail};
 use semver::Version;
 use takopack_core::util::calculate_compat_version;
 use takopack_rust::cargo::source::{CargoSource, FromLocalArchive, remote::FromRemoteBuilder};
-use takopack_rust::cargo::{DependencySource, Output, OutputPackage, Process};
+use takopack_rust::cargo::{DependencySource, Ecosystem, Output, Package, Process, TargetKind};
 use tempfile::TempDir;
 
 use super::output::{dependency_capabilities, normalize_name};
@@ -78,29 +78,49 @@ where
     Ok(())
 }
 
-fn select_main<'a>(output: &'a Output, package: Option<&str>) -> Result<&'a OutputPackage> {
+fn select_main<'a>(output: &'a Output, package: Option<&str>) -> Result<&'a Package> {
     let main = match package {
         Some(name) => output
-            .package(name)
+            .packages
+            .iter()
+            .find(|package| package.base.identity.name == name)
             .ok_or_else(|| anyhow!("package {name:?} is not in the workspace"))?,
         None => output
             .packages
             .iter()
-            .find(|package| !package.bins.is_empty())
+            .find(|package| package_has_bin(package))
             .ok_or_else(|| anyhow!("workspace has no binary targets"))?,
     };
 
-    if main.bins.is_empty() {
-        bail!("package {:?} has no binary targets", main.name);
+    if !package_has_bin(main) {
+        bail!(
+            "package {:?} has no binary targets",
+            main.base.identity.name
+        );
     }
     Ok(main)
+}
+
+fn package_has_bin(package: &Package) -> bool {
+    package
+        .base
+        .targets
+        .iter()
+        .any(|target| target.kind == TargetKind::Binary)
 }
 
 fn workspace_bins(output: &Output) -> Result<Vec<&str>> {
     let mut bins: Vec<&str> = output
         .packages
         .iter()
-        .flat_map(|package| package.bins.iter().map(String::as_str))
+        .flat_map(|package| {
+            package
+                .base
+                .targets
+                .iter()
+                .filter(|target| target.kind == TargetKind::Binary)
+                .map(|target| target.name.as_str())
+        })
         .collect();
     bins.sort_unstable();
 
@@ -120,8 +140,9 @@ fn direct_requirements(output: &Output) -> (Vec<String>, Vec<String>) {
     let mut comments = BTreeSet::new();
 
     for package in &output.packages {
-        let dependencies = package.base_dependencies.iter().chain(
+        let dependencies = package.base.dependencies.iter().chain(
             package
+                .base
                 .features
                 .iter()
                 .flat_map(|feature| feature.dependencies.iter()),
@@ -152,6 +173,12 @@ fn direct_requirements(output: &Output) -> (Vec<String>, Vec<String>) {
                         dependency.package_name
                     )));
                 }
+                DependencySource::PyPI => {
+                    comments.insert(fixme(format!(
+                        "dependency {:?} comes from PyPI; add the required BuildRequires.",
+                        dependency.package_name
+                    )));
+                }
                 DependencySource::Other => {
                     comments.insert(fixme(format!(
                         "dependency {:?} has an unsupported source; vendor it and add the required BuildRequires.",
@@ -169,7 +196,7 @@ fn direct_requirements(output: &Output) -> (Vec<String>, Vec<String>) {
 }
 
 fn lock_source_comments(output: &Output) -> Result<Vec<String>> {
-    let lock_path = output.workspace_root.join("Cargo.lock");
+    let lock_path = output.root.join("Cargo.lock");
     let lock = match std::fs::read_to_string(&lock_path) {
         Ok(lock) => lock,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -208,8 +235,8 @@ fn lock_source_comments(output: &Output) -> Result<Vec<String>> {
 fn full_requirements(output: &Output) -> Result<Vec<String>> {
     let mut command = cargo_metadata::MetadataCommand::new();
     command
-        .manifest_path(output.workspace_root.join("Cargo.toml"))
-        .current_dir(&output.workspace_root);
+        .manifest_path(output.root.join("Cargo.toml"))
+        .current_dir(&output.root);
     let metadata = command.exec().map_err(|error| {
         anyhow!(
             "failed to resolve the full dependency graph; a git or other non-crates.io source may require vendoring: {error}"
@@ -260,7 +287,10 @@ fn workspace_rust_version(output: &Output) -> Option<&Version> {
     output
         .packages
         .iter()
-        .filter_map(|package| package.rust_version.as_ref())
+        .filter_map(|package| match &package.ecosystem {
+            Ecosystem::Rust(package) => package.rust_version.as_ref(),
+            _ => None,
+        })
         .max()
 }
 
@@ -293,42 +323,66 @@ fn requirements_from_packages<'a>(
 
 fn render_binary_spec(
     output: &Output,
-    main: &OutputPackage,
+    main: &Package,
     requirements: &BuildRequirements,
 ) -> Result<String> {
     let bins = workspace_bins(output)?;
 
-    let crate_name = normalize_name(&main.name);
-    let summary = if main.description.is_some() {
-        package_summary(main)
-    } else {
-        format!("Rust application \"{}\"", main.name)
-    };
-    let license = main.license.clone().unwrap_or_else(|| "FIXME".to_owned());
-    let url = main
-        .homepage
+    let crate_name = normalize_name(&main.base.identity.name);
+    let summary =
+        if main.base.description.description.is_some() || main.base.description.summary.is_some() {
+            package_summary(main)
+        } else {
+            format!("Rust application \"{}\"", main.base.identity.name)
+        };
+    let license = main
+        .base
+        .description
+        .license
         .clone()
-        .or_else(|| main.repository.clone())
         .unwrap_or_else(|| "FIXME".to_owned());
-    let description = main.description.as_deref().unwrap_or("%{summary}").trim();
+    let url = main
+        .base
+        .description
+        .url
+        .clone()
+        .unwrap_or_else(|| "FIXME".to_owned());
+    let description = main
+        .base
+        .description
+        .description
+        .as_deref()
+        .or(main.base.description.summary.as_deref())
+        .unwrap_or("%{summary}")
+        .trim();
 
     let mut spec = String::new();
     spec.push_str(SPDX_HEADER);
     writeln!(spec).unwrap();
     writeln!(spec, "Name:           {crate_name}").unwrap();
-    writeln!(spec, "Version:        {}", rpm_version(&main.version)).unwrap();
+    writeln!(
+        spec,
+        "Version:        {}",
+        rpm_version(&main.base.identity.version)
+    )
+    .unwrap();
     writeln!(spec, "Release:        %autorelease").unwrap();
     writeln!(spec, "Summary:        {summary}").unwrap();
     writeln!(spec, "License:        {license}").unwrap();
     writeln!(spec, "URL:            {url}").unwrap();
-    if let Some(repository) = &main.repository {
+    if let Some(repository) = &main.base.description.vcs {
         let repository = repository
             .strip_prefix("git+")
             .or_else(|| repository.strip_prefix("git:"))
             .unwrap_or(repository);
         writeln!(spec, "VCS:            git:{repository}").unwrap();
     }
-    writeln!(spec, "#!RemoteAsset:  sha256:{}", output.source.checksum).unwrap();
+    writeln!(
+        spec,
+        "#!RemoteAsset:  sha256:{}",
+        output.source.checksum.as_deref().unwrap_or("FIXME")
+    )
+    .unwrap();
     writeln!(spec, "{}", source_line(output)).unwrap();
     writeln!(spec, "BuildSystem:    rust").unwrap();
     writeln!(spec).unwrap();
@@ -368,10 +422,10 @@ fn render_binary_spec(
 
     writeln!(spec).unwrap();
     writeln!(spec, "%files").unwrap();
-    if let Some(readme) = &main.readme {
+    if let Some(readme) = &main.base.readme {
         writeln!(spec, "%doc {}", readme.display()).unwrap();
     }
-    if let Some(license_file) = &main.license_file {
+    if let Some(license_file) = &main.base.license_file {
         writeln!(spec, "%license {}", license_file.display()).unwrap();
     }
     for bin in &bins {
@@ -389,41 +443,56 @@ fn render_binary_spec(
 mod tests {
     use std::path::PathBuf;
 
-    use semver::Version;
-    use takopack_rust::cargo::source::ArchiveMetadata;
+    use semver::VersionReq;
     use takopack_rust::cargo::{
-        DependencyKind, DependencySource, OutputDependency, OutputFeature, OutputPackage,
+        Dependency, DependencyKind, DependencySource, Ecosystem, Feature, Output, Package,
+        PackageBase, PackageDescription, PackageIdentity, RustPackage, SourceArtifact, Target,
+        TargetKind, VersionRequirement,
     };
 
     use super::*;
 
-    fn package(name: &str, bins: &[&str]) -> OutputPackage {
-        OutputPackage {
-            name: name.to_owned(),
-            version: Version::parse("1.2.3").unwrap(),
-            rust_version: None,
-            description: Some("Blazing fast terminal file manager".to_owned()),
-            license: Some("MIT".to_owned()),
-            license_file: None,
-            readme: Some(PathBuf::from("README.md")),
-            homepage: Some("https://example.com/app".to_owned()),
-            repository: Some("https://example.com/app.git".to_owned()),
-            links: None,
-            is_lib: true,
-            is_proc_macro: false,
-            bins: bins.iter().map(|bin| (*bin).to_owned()).collect(),
-            base_dependencies: Vec::new(),
-            features: Vec::<OutputFeature>::new(),
+    fn package(name: &str, bins: &[&str]) -> Package {
+        Package {
+            base: PackageBase {
+                identity: PackageIdentity {
+                    name: name.to_owned(),
+                    version: Version::parse("1.2.3").unwrap(),
+                },
+                description: PackageDescription {
+                    summary: None,
+                    license: Some("MIT".to_owned()),
+                    url: Some("https://example.com/app".to_owned()),
+                    vcs: Some("https://example.com/app.git".to_owned()),
+                    description: Some("Blazing fast terminal file manager".to_owned()),
+                },
+                targets: bins
+                    .iter()
+                    .map(|bin| Target {
+                        name: (*bin).to_owned(),
+                        kind: TargetKind::Binary,
+                        path: None,
+                    })
+                    .collect(),
+                dependencies: Vec::new(),
+                features: Vec::<Feature>::new(),
+                readme: Some(PathBuf::from("README.md")),
+                license_file: None,
+            },
+            ecosystem: Ecosystem::Rust(RustPackage {
+                rust_version: None,
+                links: None,
+            }),
         }
     }
 
-    fn dependency(name: &str, source: DependencySource) -> OutputDependency {
-        OutputDependency {
+    fn dependency(name: &str, source: DependencySource) -> Dependency {
+        Dependency {
             package_name: name.to_owned(),
             features: Vec::new(),
             default_features: false,
+            requirement: VersionRequirement::Semver(VersionReq::parse("*").unwrap()),
             lower_bound: Some(Version::parse("1.0.0").unwrap()),
-            rpm_range: None,
             kind: DependencyKind::Normal,
             source,
         }
@@ -431,12 +500,13 @@ mod tests {
 
     fn output() -> Output {
         Output {
-            source: ArchiveMetadata {
+            source: SourceArtifact {
                 path: PathBuf::from("/tmp/source.tar.gz"),
-                checksum: "deadbeef".to_owned(),
+                filename: Some("app-1.2.3.tar.gz".to_owned()),
+                checksum: Some("deadbeef".to_owned()),
                 url: Some("https://example.com/app-1.2.3.tar.gz".to_owned()),
             },
-            workspace_root: PathBuf::from("/tmp/app"),
+            root: PathBuf::from("/tmp/app"),
             packages: vec![package("yazi", &["yazi", "ya"])],
         }
     }
@@ -487,7 +557,7 @@ mod tests {
     #[test]
     fn comments_on_git_and_foreign_registry_dependencies() {
         let mut output = output();
-        output.packages[0].base_dependencies = vec![dependency("git-dep", DependencySource::Git)];
+        output.packages[0].base.dependencies = vec![dependency("git-dep", DependencySource::Git)];
         let (requires, comments) = direct_requirements(&output);
         assert!(requires.is_empty());
         assert!(
@@ -496,7 +566,7 @@ mod tests {
                 .any(|comment| comment.contains("git-dep") && comment.contains("git"))
         );
 
-        output.packages[0].base_dependencies = vec![dependency(
+        output.packages[0].base.dependencies = vec![dependency(
             "custom-registry-dep",
             DependencySource::Registry {
                 url: "https://example.com/index".to_owned(),
@@ -514,7 +584,7 @@ mod tests {
     #[test]
     fn fallback_wraps_crates_io_capabilities() {
         let mut output = output();
-        output.packages[0].base_dependencies =
+        output.packages[0].base.dependencies =
             vec![dependency("serde_core", DependencySource::CratesIo)];
 
         let (requires, comments) = direct_requirements(&output);
@@ -525,7 +595,7 @@ mod tests {
     #[test]
     fn ignores_internal_path_dependencies() {
         let mut output = output();
-        output.packages[0].base_dependencies = vec![dependency("internal", DependencySource::Path)];
+        output.packages[0].base.dependencies = vec![dependency("internal", DependencySource::Path)];
 
         let spec = render_binary_spec(&output, &output.packages[0], &BuildRequirements::default())
             .unwrap();
@@ -549,7 +619,7 @@ source = "git+https://example.com/git-dep#abc"
         .unwrap();
 
         let output = Output {
-            workspace_root: dir.path().to_path_buf(),
+            root: dir.path().to_path_buf(),
             ..output()
         };
         let comments = lock_source_comments(&output).unwrap();
@@ -559,7 +629,7 @@ source = "git+https://example.com/git-dep#abc"
     #[test]
     fn renders_vendor_comments_in_the_spec() {
         let mut output = output();
-        output.packages[0].base_dependencies = vec![dependency("git-dep", DependencySource::Git)];
+        output.packages[0].base.dependencies = vec![dependency("git-dep", DependencySource::Git)];
 
         let requirements = build_requires(&output).unwrap();
         let spec = render_binary_spec(&output, &output.packages[0], &requirements).unwrap();
@@ -571,9 +641,15 @@ source = "git+https://example.com/git-dep#abc"
     #[test]
     fn uses_the_highest_workspace_rust_version() {
         let mut output = output();
-        output.packages[0].rust_version = Some(Version::parse("1.80.0").unwrap());
+        let Ecosystem::Rust(rust) = &mut output.packages[0].ecosystem else {
+            panic!("expected Rust package");
+        };
+        rust.rust_version = Some(Version::parse("1.80.0").unwrap());
         let mut second = package("tool", &["tool"]);
-        second.rust_version = Some(Version::parse("1.90.0").unwrap());
+        let Ecosystem::Rust(rust) = &mut second.ecosystem else {
+            panic!("expected Rust package");
+        };
+        rust.rust_version = Some(Version::parse("1.90.0").unwrap());
         output.packages.push(second);
 
         let spec = render_binary_spec(&output, &output.packages[0], &BuildRequirements::default())
