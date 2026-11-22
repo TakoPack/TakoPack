@@ -2,9 +2,6 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, builder::Styles, builder::styling::AnsiColor};
 
-use takopack_python::cli::PythonSubcommands;
-use takopack_rust::RustSubcommands;
-
 use super::source::SourceCommand;
 
 const CLI_STYLE: Styles = Styles::styled()
@@ -14,7 +11,10 @@ const CLI_STYLE: Styles = Styles::styled()
     .placeholder(AnsiColor::Green.on_default());
 
 #[derive(Debug, Clone, Parser)]
-#[command(name = "takopack", about = "Package Rust crates for takopack")]
+#[command(
+    name = "takopack",
+    about = "Generate Linux distribution RPM specs from language package metadata."
+)]
 #[command(version)]
 #[command(styles = CLI_STYLE)]
 pub struct Cli {
@@ -24,9 +24,6 @@ pub struct Cli {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum Opt {
-    /// Rust/Cargo package operations
-    #[command(subcommand)]
-    Cargo(RustSubcommands),
     /// Python package operations
     #[command(subcommand)]
     Py(PythonSubcommands),
@@ -54,5 +51,23 @@ pub enum Opt {
         /// Workspace package used for the main package metadata.
         #[arg(long, value_name = "PACKAGE")]
         package: Option<String>,
+    },
+}
+
+/// Python package operations.
+#[derive(Debug, Clone, Subcommand)]
+pub enum PythonSubcommands {
+    /// Package a Python package from PyPI and generate an RPM spec file.
+    #[command(alias = "pkg")]
+    Package {
+        /// PyPI package name.
+        #[arg(value_name = "NAME")]
+        name: String,
+        /// Package version (optional, latest if omitted).
+        #[arg(value_name = "VERSION")]
+        version: Option<String>,
+        /// Output directory for the generated spec.
+        #[arg(short, long, value_name = "DIR")]
+        output: Option<PathBuf>,
     },
 }

@@ -12,10 +12,10 @@ use std::{
 
 use crate::cargo::{
     cargo_dir::CargoDir,
-    metadata, output,
+    metadata, output, resolution,
     source::{Archive, CargoSource},
 };
-use takopack_core::Output;
+use takopack_core::{Output, Resolution};
 
 /// Loading pipeline for one source archive.
 #[derive(Debug)]
@@ -25,6 +25,7 @@ where
 {
     source: S,
     output: OnceCell<Output>,
+    resolution: OnceCell<Resolution>,
     base_path: PathBuf,
 }
 
@@ -37,6 +38,7 @@ where
         Self {
             source,
             output: OnceCell::new(),
+            resolution: OnceCell::new(),
             base_path: base_dir.as_ref().to_path_buf(),
         }
     }
@@ -78,6 +80,21 @@ where
         Ok(self.output.get().expect("output was just set"))
     }
 
+    /// Resolve the full dependency graph into canonical data.
+    pub fn resolve(&mut self) -> Result<&Resolution, Error> {
+        if self.resolution.get().is_none() {
+            let resolution = {
+                let output = self.load()?;
+                resolution::resolve(&output.root, output)
+                    .map_err(|error| Error::Resolution(error.to_string()))?
+            };
+            self.resolution
+                .set(resolution)
+                .expect("resolution cell is empty");
+        }
+        Ok(self.resolution.get().expect("resolution was just set"))
+    }
+
     /// The downstream output produced by [`Self::load`].
     pub fn output(&self) -> Result<&Output, Error> {
         self.output.get().ok_or(Error::NotLoaded)
@@ -97,6 +114,8 @@ pub enum Error {
     CargoDir(crate::cargo::cargo_dir::Error),
     /// Cargo metadata could not be parsed.
     Metadata(String),
+    /// The full dependency graph could not be resolved.
+    Resolution(String),
     /// A filesystem operation failed.
     Io(std::io::Error),
 }
@@ -109,6 +128,7 @@ impl std::fmt::Display for Error {
             Self::Archive(error) => write!(formatter, "failed to extract source archive: {error}"),
             Self::CargoDir(error) => write!(formatter, "failed to read cargo metadata: {error:?}"),
             Self::Metadata(error) => write!(formatter, "failed to parse cargo metadata: {error}"),
+            Self::Resolution(error) => write!(formatter, "failed to resolve dependencies: {error}"),
             Self::Io(error) => write!(formatter, "i/o error: {error}"),
         }
     }
@@ -151,7 +171,7 @@ mod tests {
     use flate2::write::GzEncoder;
     use tar::{Builder, Header};
 
-    use crate::cargo::source::{ArchiveMetadata, Error as SourceError, TarGzArchive};
+    use crate::cargo::source::{Error as SourceError, TarGzArchive, archive::metadata};
 
     use super::*;
 
@@ -167,7 +187,7 @@ mod tests {
 
         fn fetch(&self, destination: &Path) -> Result<Self::Archive, Self::Error> {
             std::fs::copy(&self.archive_path, destination)?;
-            let metadata = ArchiveMetadata::try_new(destination, Some(self.url.clone()))?;
+            let metadata = metadata(destination, Some(self.url.clone()))?;
             Ok(TarGzArchive::new(metadata))
         }
     }

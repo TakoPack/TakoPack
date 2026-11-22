@@ -1,6 +1,10 @@
 use std::path::Path;
 
-use crate::cargo::source::{ArchiveMetadata, CargoSource, TarGzArchive, remote::error};
+use crate::cargo::source::{
+    CargoSource, TarGzArchive,
+    archive::{metadata, metadata_hashchecked},
+    remote::error,
+};
 
 /// A [`CargoSource`] backed by a remote gzip-compressed tar archive.
 ///
@@ -27,10 +31,8 @@ impl CargoSource for FromRemote {
         takopack_core::network::fetch_binary(destination, &self.url)?;
 
         let metadata = match self.checksum.as_deref() {
-            Some(expected) => {
-                ArchiveMetadata::try_new_hashchecked(destination, Some(self.url.clone()), expected)?
-            }
-            None => ArchiveMetadata::try_new(destination, Some(self.url.clone()))?,
+            Some(expected) => metadata_hashchecked(destination, Some(self.url.clone()), expected)?,
+            None => metadata(destination, Some(self.url.clone()))?,
         };
 
         Ok(TarGzArchive::new(metadata))
@@ -112,7 +114,10 @@ mod tests {
         let archive = source.fetch(&archive_path).unwrap();
 
         assert_eq!(archive.metadata().path, archive_path);
-        assert_eq!(archive.metadata().checksum, checksum);
+        assert_eq!(
+            archive.metadata().checksum.as_deref(),
+            Some(checksum.as_str())
+        );
         assert_eq!(archive.metadata().url.as_deref(), Some(url.as_str()));
         assert!(archive.metadata().path.is_file());
 

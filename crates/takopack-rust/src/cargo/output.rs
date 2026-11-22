@@ -71,15 +71,7 @@ impl FromMetadata for Package {
 }
 
 fn source_artifact(source: &ArchiveMetadata) -> SourceArtifact {
-    SourceArtifact {
-        path: source.path.clone(),
-        filename: source
-            .path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned()),
-        checksum: Some(source.checksum.clone()),
-        url: source.url.clone(),
-    }
+    source.clone()
 }
 
 fn output_target(target: &MetadataTarget) -> Option<Target> {
@@ -343,7 +335,8 @@ mod tests {
     fn source() -> ArchiveMetadata {
         ArchiveMetadata {
             path: std::path::PathBuf::from("/ws/demo-1.2.3.crate"),
-            checksum: "a".repeat(64),
+            filename: Some("demo-1.2.3.crate".to_owned()),
+            checksum: Some("a".repeat(64)),
             url: Some("https://example.com/demo-1.2.3.crate".to_owned()),
         }
     }
