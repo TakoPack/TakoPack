@@ -1,7 +1,8 @@
 use std::path::Path;
 
 use crate::cargo::source::{
-    ArchiveMetadata, CargoSource, TarGzArchive,
+    CargoSource, TarGzArchive,
+    archive::metadata_hashchecked,
     crates_io::{builder::CrateInfo, error},
 };
 
@@ -29,8 +30,7 @@ impl CargoSource for FromCratesIo {
 
         takopack_core::network::fetch_binary(destination, &url)?;
 
-        let metadata =
-            ArchiveMetadata::try_new_hashchecked(destination, Some(url), &self.info.cksum)?;
+        let metadata = metadata_hashchecked(destination, Some(url), &self.info.cksum)?;
         Ok(TarGzArchive::new(metadata))
     }
 }

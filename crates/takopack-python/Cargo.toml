@@ -12,18 +12,9 @@ sha2 = { workspace = true }
 tempfile = { workspace = true }
 ureq = { workspace = true, default-features = true, features = ["tls"] }
 
-# feature: cli
-clap = { workspace = true, features = ["derive"], optional = true }
-
 regex = { workspace = true }
 takopack-core = { workspace = true }
 toml = { workspace = true }
-
-[features]
-default = ["full"]
-full = ["cli"]
-
-cli = ["dep:clap"]
 
 [dev-dependencies]
 flate2 = { workspace = true }

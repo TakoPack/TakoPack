@@ -6,46 +6,45 @@ use sha2::{Digest, Sha256};
 
 use crate::cargo::source::Error;
 
-/// Data about a fetched archive that downstream code may need.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ArchiveMetadata {
-    /// Path to the downloaded archive file.
-    pub path: PathBuf,
-    /// SHA-256 checksum of the archive.
-    pub checksum: String,
-    /// URL the archive was downloaded from, when known.
-    pub url: Option<String>,
+/// Source artifact metadata shared with the language boundary.
+pub type ArchiveMetadata = takopack_core::SourceArtifact;
+
+/// Compute the checksum and filename of a fetched archive.
+pub(crate) fn metadata(path: &Path, url: Option<String>) -> Result<ArchiveMetadata, Error> {
+    let mut file = File::open(path)?;
+    let mut hasher = Sha256::new();
+    io::copy(&mut file, &mut hasher)?;
+
+    Ok(ArchiveMetadata {
+        path: path.to_path_buf(),
+        filename: path
+            .file_name()
+            .map(|name| name.to_string_lossy().into_owned()),
+        checksum: Some(format!("{:x}", hasher.finalize())),
+        url,
+    })
 }
 
-impl ArchiveMetadata {
-    /// Compute the checksum of `path`.
-    pub fn try_new(path: &Path, url: Option<String>) -> Result<Self, Error> {
-        let mut file = File::open(path)?;
-        let mut hasher = Sha256::new();
-        io::copy(&mut file, &mut hasher)?;
-
-        Ok(Self {
-            path: path.to_path_buf(),
-            checksum: format!("{:x}", hasher.finalize()),
-            url,
+/// Compute the checksum and verify it against `expected`.
+pub(crate) fn metadata_hashchecked(
+    path: &Path,
+    url: Option<String>,
+    expected: &str,
+) -> Result<ArchiveMetadata, Error> {
+    let metadata = metadata(path, url)?;
+    let Some(checksum) = &metadata.checksum else {
+        return Err(Error::ChecksumMismatch {
+            got: String::new(),
+            expected: expected.to_owned(),
+        });
+    };
+    if checksum == expected {
+        Ok(metadata)
+    } else {
+        Err(Error::ChecksumMismatch {
+            got: checksum.clone(),
+            expected: expected.to_owned(),
         })
-    }
-
-    /// Compute the checksum and verify it against `expected`.
-    pub fn try_new_hashchecked(
-        path: &Path,
-        url: Option<String>,
-        expected: &str,
-    ) -> Result<Self, Error> {
-        let metadata = Self::try_new(path, url)?;
-        if metadata.checksum == expected {
-            Ok(metadata)
-        } else {
-            Err(Error::ChecksumMismatch {
-                got: metadata.checksum,
-                expected: expected.to_owned(),
-            })
-        }
     }
 }
 
@@ -182,7 +181,7 @@ mod tests {
             ],
         );
 
-        let metadata = ArchiveMetadata::try_new(
+        let metadata = metadata(
             &archive_path,
             Some("https://example.com/demo.tar.gz".into()),
         )
@@ -207,7 +206,7 @@ mod tests {
             ],
         );
 
-        let metadata = ArchiveMetadata::try_new(
+        let metadata = metadata(
             &archive_path,
             Some("https://example.com/demo.tar.gz".into()),
         )

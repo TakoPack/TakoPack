@@ -8,11 +8,13 @@ pub mod cargo_dir;
 pub(crate) mod metadata;
 pub mod output;
 pub mod process;
+mod resolution;
 pub mod source;
 
 pub use process::Process;
 pub use takopack_core::{
     Dependency, DependencyKind, DependencySource, Ecosystem, Feature, Output, Package, PackageBase,
-    PackageDescription, PackageIdentity, PackageVersion, PythonPackage, RustPackage,
-    SourceArtifact, Target, TargetKind, VersionRequirement,
+    PackageDescription, PackageIdentity, PackageVersion, PythonPackage, Resolution,
+    ResolvedDependency, RustPackage, SourceArtifact, Target, TargetKind, UnsupportedDependency,
+    VersionRequirement,
 };

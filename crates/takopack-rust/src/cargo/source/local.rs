@@ -5,7 +5,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::cargo::source::{ArchiveMetadata, CargoSource, TarGzArchive};
+use crate::cargo::source::{CargoSource, TarGzArchive, archive::metadata};
 
 /// A [`CargoSource`] backed by a local archive file.
 #[derive(Debug)]
@@ -28,7 +28,7 @@ impl CargoSource for FromLocalArchive {
             std::fs::copy(&self.path, destination)?;
         }
 
-        let metadata = ArchiveMetadata::try_new(destination, None)?;
+        let metadata = metadata(destination, None)?;
         Ok(TarGzArchive::new(metadata))
     }
 }
@@ -74,7 +74,7 @@ mod tests {
 
         assert_eq!(archive.metadata().path, destination);
         assert_eq!(archive.metadata().url, None);
-        assert!(archive.metadata().checksum.len() == 64);
+        assert!(archive.metadata().checksum.as_deref().unwrap().len() == 64);
 
         let extracted = archive.extract(&dir.path().join("extracted")).unwrap();
         assert_eq!(extracted.root, dir.path().join("extracted/demo-0.1.0"));
