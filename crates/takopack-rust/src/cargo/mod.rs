@@ -13,6 +13,6 @@ pub mod source;
 pub use process::Process;
 pub use takopack_core::{
     Dependency, DependencyKind, DependencySource, Ecosystem, Feature, Output, Package, PackageBase,
-    PackageDescription, PackageIdentity, RustPackage, SourceArtifact, Target, TargetKind,
-    VersionRequirement,
+    PackageDescription, PackageIdentity, PackageVersion, PythonPackage, RustPackage,
+    SourceArtifact, Target, TargetKind, VersionRequirement,
 };

@@ -412,8 +412,8 @@ mod tests {
     use semver::VersionReq;
     use takopack_rust::cargo::{
         Dependency, DependencySource, Ecosystem, Feature, Output, Package, PackageBase,
-        PackageDescription, PackageIdentity, RustPackage, SourceArtifact, Target, TargetKind,
-        VersionRequirement,
+        PackageDescription, PackageIdentity, PackageVersion, RustPackage, SourceArtifact, Target,
+        TargetKind, VersionRequirement,
     };
 
     use super::*;
@@ -458,7 +458,7 @@ mod tests {
             base: PackageBase {
                 identity: PackageIdentity {
                     name: "serde".to_owned(),
-                    version: version("1.0.229"),
+                    version: PackageVersion::Semver(version("1.0.229")),
                 },
                 description: PackageDescription {
                     summary: None,

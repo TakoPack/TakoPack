@@ -2,8 +2,8 @@
 
 use takopack_core::{
     Dependency, DependencyKind, DependencySource, Ecosystem, Feature, Output, Package, PackageBase,
-    PackageDescription, PackageIdentity, RustPackage, SourceArtifact, Target, TargetKind,
-    VersionRequirement,
+    PackageDescription, PackageIdentity, PackageVersion, RustPackage, SourceArtifact, Target,
+    TargetKind, VersionRequirement,
 };
 
 use crate::cargo::{
@@ -36,7 +36,7 @@ impl FromMetadata for Package {
         let base = PackageBase {
             identity: PackageIdentity {
                 name: package.name.clone(),
-                version: package.version.clone(),
+                version: PackageVersion::Semver(package.version.clone()),
             },
             description: PackageDescription {
                 summary: None,

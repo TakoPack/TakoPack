@@ -15,14 +15,16 @@ ureq = { workspace = true, default-features = true, features = ["tls"] }
 # feature: cli
 clap = { workspace = true, features = ["derive"], optional = true }
 
-# feature: render
-regex = { workspace = true, optional = true }
-takopack-core = { workspace = true, optional = true }
-toml = { workspace = true, optional = true }
+regex = { workspace = true }
+takopack-core = { workspace = true }
+toml = { workspace = true }
 
 [features]
 default = ["full"]
-full = ["cli", "render"]
+full = ["cli"]
 
 cli = ["dep:clap"]
-render = ["dep:regex", "dep:takopack-core", "dep:toml"]
+
+[dev-dependencies]
+flate2 = { workspace = true }
+tar = { workspace = true }

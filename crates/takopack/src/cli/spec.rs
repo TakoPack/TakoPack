@@ -59,11 +59,17 @@ fn render_specs(output: &Output) -> String {
 fn render_spec(output: &Output, package: &Package) -> String {
     let crate_name = package.base.identity.name.as_str();
     let normalized_name = normalize_name(crate_name);
-    let compat = calculate_compat_version(&package.base.identity.version);
+    let version = package
+        .base
+        .identity
+        .version
+        .as_semver()
+        .expect("Rust package version must be SemVer");
+    let compat = calculate_compat_version(version);
     let pkgname = format!("{normalized_name}-{compat}");
     let rpm_name = format!("rust-{pkgname}");
-    let full_version = package.base.identity.version.to_string();
-    let rpm_version = rpm_version(&package.base.identity.version);
+    let full_version = version.to_string();
+    let rpm_version = rpm_version(version);
     let summary = format!("Rust crate \"{crate_name}\"");
     let license = package
         .base
@@ -385,8 +391,8 @@ mod tests {
     use semver::VersionReq;
     use takopack_rust::cargo::{
         Dependency, DependencyKind, DependencySource, Ecosystem, Feature, Output, Package,
-        PackageBase, PackageDescription, PackageIdentity, RustPackage, SourceArtifact, Target,
-        TargetKind, VersionRequirement,
+        PackageBase, PackageDescription, PackageIdentity, PackageVersion, RustPackage,
+        SourceArtifact, Target, TargetKind, VersionRequirement,
     };
 
     use super::*;
@@ -431,7 +437,7 @@ mod tests {
             base: PackageBase {
                 identity: PackageIdentity {
                     name: "serde".to_owned(),
-                    version: version("1.0.229"),
+                    version: PackageVersion::Semver(version("1.0.229")),
                 },
                 description: PackageDescription {
                     summary: None,
