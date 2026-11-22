@@ -12,13 +12,41 @@ use std::path::PathBuf;
 
 use semver::Version;
 
+/// A package version in its native ecosystem syntax.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PackageVersion {
+    /// SemVer version, as used by Cargo.
+    Semver(Version),
+    /// Raw version string for ecosystems with different version syntaxes.
+    Raw(String),
+}
+
+impl PackageVersion {
+    /// Return the SemVer representation when this is a SemVer version.
+    pub fn as_semver(&self) -> Option<&Version> {
+        match self {
+            Self::Semver(version) => Some(version),
+            Self::Raw(_) => None,
+        }
+    }
+}
+
+impl std::fmt::Display for PackageVersion {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Semver(version) => formatter.write_str(&version.to_string()),
+            Self::Raw(version) => formatter.write_str(version),
+        }
+    }
+}
+
 /// The identity of one package.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PackageIdentity {
     /// Package name as published by the ecosystem.
     pub name: String,
-    /// Package version.
-    pub version: Version,
+    /// Package version in its native syntax.
+    pub version: PackageVersion,
 }
 
 /// The source artifact a package was read from.
@@ -80,7 +108,7 @@ mod tests {
     fn identity_keeps_name_and_version() {
         let identity = PackageIdentity {
             name: "demo".to_owned(),
-            version: Version::parse("1.2.3").unwrap(),
+            version: PackageVersion::Semver(Version::parse("1.2.3").unwrap()),
         };
         assert_eq!(identity.name, "demo");
         assert_eq!(identity.version.to_string(), "1.2.3");

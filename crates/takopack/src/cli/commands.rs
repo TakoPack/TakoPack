@@ -97,11 +97,19 @@ fn real_main() -> Result<i32> {
             Ok(0)
         }
         Py(py_opt) => match py_opt {
-            PythonSubcommands::Package { name, version, .. } => {
-                let package = PypiFetcher::new(&name, version.as_deref()).fetch().unwrap();
+            PythonSubcommands::Package {
+                name,
+                version,
+                output: output_dir,
+            } => {
+                let package = PypiFetcher::new(&name, version.as_deref())
+                    .fetch()
+                    .map_err(|error| anyhow::anyhow!("{error:?}"))?;
+                let output = package.output()?;
+                let directory = output_dir.as_deref().unwrap_or(Path::new("."));
+                let path = crate::rpm::python::write(&output, directory)?;
 
-                package.render(Path::new(".")).unwrap();
-
+                println!("Generated spec file: {}", path.display());
                 Ok(0)
             }
         },

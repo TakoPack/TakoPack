@@ -177,6 +177,8 @@ pub struct Feature {
 
 #[cfg(test)]
 mod tests {
+    use crate::package::PackageVersion;
+
     use super::*;
 
     fn source() -> SourceArtifact {
@@ -206,7 +208,7 @@ mod tests {
             base: PackageBase {
                 identity: PackageIdentity {
                     name: "demo".to_owned(),
-                    version: Version::parse("1.2.3").unwrap(),
+                    version: PackageVersion::Semver(Version::parse("1.2.3").unwrap()),
                 },
                 description: PackageDescription {
                     summary: Some("A demo".to_owned()),
@@ -246,7 +248,7 @@ mod tests {
             base: PackageBase {
                 identity: PackageIdentity {
                     name: "demo".to_owned(),
-                    version: Version::parse("1.2.3").unwrap(),
+                    version: PackageVersion::Semver(Version::parse("1.2.3").unwrap()),
                 },
                 description: PackageDescription {
                     summary: Some("A demo".to_owned()),

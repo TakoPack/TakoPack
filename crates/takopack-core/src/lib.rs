@@ -8,7 +8,7 @@ pub mod package;
 pub mod tarball;
 pub mod util;
 
-pub use package::{PackageDescription, PackageIdentity, SourceArtifact};
+pub use package::{PackageDescription, PackageIdentity, PackageVersion, SourceArtifact};
 
 pub use output::{
     Dependency, DependencyKind, DependencySource, Ecosystem, Feature, Output, Package, PackageBase,

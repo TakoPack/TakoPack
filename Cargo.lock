@@ -4024,12 +4024,14 @@ name = "takopack-python"
 version = "0.2.0"
 dependencies = [
  "clap",
+ "flate2",
  "regex",
  "serde",
  "serde_json",
  "serde_path_to_error",
  "sha2 0.10.9",
  "takopack-core",
+ "tar",
  "tempfile",
  "toml 0.8.23",
  "ureq",

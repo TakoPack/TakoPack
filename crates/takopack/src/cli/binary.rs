@@ -360,12 +360,13 @@ fn render_binary_spec(
     spec.push_str(SPDX_HEADER);
     writeln!(spec).unwrap();
     writeln!(spec, "Name:           {crate_name}").unwrap();
-    writeln!(
-        spec,
-        "Version:        {}",
-        rpm_version(&main.base.identity.version)
-    )
-    .unwrap();
+    let version = main
+        .base
+        .identity
+        .version
+        .as_semver()
+        .expect("Rust package version must be SemVer");
+    writeln!(spec, "Version:        {}", rpm_version(version)).unwrap();
     writeln!(spec, "Release:        %autorelease").unwrap();
     writeln!(spec, "Summary:        {summary}").unwrap();
     writeln!(spec, "License:        {license}").unwrap();
@@ -446,8 +447,8 @@ mod tests {
     use semver::VersionReq;
     use takopack_rust::cargo::{
         Dependency, DependencyKind, DependencySource, Ecosystem, Feature, Output, Package,
-        PackageBase, PackageDescription, PackageIdentity, RustPackage, SourceArtifact, Target,
-        TargetKind, VersionRequirement,
+        PackageBase, PackageDescription, PackageIdentity, PackageVersion, RustPackage,
+        SourceArtifact, Target, TargetKind, VersionRequirement,
     };
 
     use super::*;
@@ -457,7 +458,7 @@ mod tests {
             base: PackageBase {
                 identity: PackageIdentity {
                     name: name.to_owned(),
-                    version: Version::parse("1.2.3").unwrap(),
+                    version: PackageVersion::Semver(Version::parse("1.2.3").unwrap()),
                 },
                 description: PackageDescription {
                     summary: None,

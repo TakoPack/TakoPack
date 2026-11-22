@@ -1,4 +1,4 @@
-//! Render to RPM Spec.
+//! PyPI metadata projection into the canonical core output.
 
 use std::{
     fs,
@@ -6,13 +6,17 @@ use std::{
 };
 
 use takopack_core::error::Result as CoreResult;
+use takopack_core::{
+    Ecosystem, Package, PackageBase, PackageDescription, PackageIdentity, PackageVersion,
+    PythonPackage, SourceArtifact,
+};
 
 use crate::pypi::{Pypi, package::PypiInfo};
 
 impl<'a> Pypi<'a> {
-    pub fn render(&self, package_dir: &Path) -> CoreResult<()> {
-        let srcname = &self.name().trim().to_lowercase().replace(['_', '.'], "-");
-
+    /// Build the canonical output consumed by `takopack`.
+    pub fn output(&self) -> CoreResult<takopack_core::Output> {
+        let srcname = self.name().trim().to_lowercase().replace(['_', '.'], "-");
         let extracted_root = self.extract()?;
         let mut meta = SpecMeta {
             summary: self.info().summary.clone(),
@@ -31,24 +35,43 @@ impl<'a> Pypi<'a> {
 
         let pypi_name = filename_dist_name(&self.release_file().filename, self.version())
             .unwrap_or_else(|| self.name().to_string());
-        let spec_path = package_dir.join(format!("python-{}.spec", srcname));
-        let spec_content = render_spec(
-            &srcname,
-            &pypi_name,
-            self.version(),
-            &self.release_file().filename,
-            &self.release_file().digests.sha256,
-            &meta,
-        );
-        takopack_core::util::write_file_ensuring_dir(&spec_path, spec_content.as_bytes())?;
 
-        println!("Generated spec file: {}", spec_path.display());
-        Ok(())
+        let package = Package {
+            base: PackageBase {
+                identity: PackageIdentity {
+                    name: srcname.clone(),
+                    version: PackageVersion::Raw(self.version().to_owned()),
+                },
+                description: PackageDescription {
+                    summary: Some(meta.summary),
+                    license: Some(meta.license),
+                    url: Some(meta.url),
+                    vcs: (!meta.vcs.is_empty()).then_some(meta.vcs),
+                    description: Some(meta.description),
+                },
+                targets: Vec::new(),
+                dependencies: Vec::new(),
+                features: Vec::new(),
+                readme: None,
+                license_file: None,
+            },
+            ecosystem: Ecosystem::Python(PythonPackage {
+                pypi_name: (pypi_name != srcname).then_some(pypi_name),
+            }),
+        };
+
+        Ok(takopack_core::Output {
+            source: SourceArtifact {
+                path: self.src_archive().to_path_buf(),
+                filename: Some(self.release_file().filename.clone()),
+                checksum: Some(self.release_file().digests.sha256.clone()),
+                url: Some(self.release_file().url.clone()),
+            },
+            root: extracted_root,
+            packages: vec![package],
+        })
     }
 }
-
-#[derive(Debug)]
-pub enum RenderError {}
 
 struct SpecMeta {
     summary: String,
@@ -662,77 +685,6 @@ fn resolve_license_from_info(info: &PypiInfo) -> String {
     String::new()
 }
 
-fn render_spec(
-    srcname: &str,
-    pypi_name: &str,
-    version: &str,
-    filename: &str,
-    sha256: &str,
-    meta: &SpecMeta,
-) -> String {
-    let mut out = String::new();
-    let needs_pypi_name_global = pypi_name.to_lowercase() != srcname;
-    let source_ext = if let Some(ext) = filename.strip_prefix(&format!("{}-{}", pypi_name, version))
-    {
-        ext.to_string()
-    } else if let Some(ext) = filename.strip_prefix(&format!("{}-{}", srcname, version)) {
-        ext.to_string()
-    } else if filename.ends_with(".tgz") {
-        ".tgz".to_string()
-    } else {
-        ".tar.gz".to_string()
-    };
-    let source_stem = if needs_pypi_name_global {
-        "%{pypi_name}"
-    } else {
-        "%{srcname}"
-    };
-    let source0 = format!(
-        "https://files.pythonhosted.org/packages/source/{}/%{{srcname}}/{}-%{{version}}{}",
-        srcname.chars().next().unwrap_or('p'),
-        source_stem,
-        source_ext
-    );
-
-    out.push_str(&format!("%global srcname {}\n", srcname));
-    if needs_pypi_name_global {
-        out.push_str(&format!("%global pypi_name {}\n", pypi_name));
-    }
-    out.push('\n');
-
-    out.push_str("Name:           python-%{srcname}\n");
-    out.push_str(&format!("Version:        {}\n", version));
-    out.push_str("Release:        %autorelease\n");
-    out.push_str(&format!("Summary:        {}\n", meta.summary));
-    out.push_str(&format!("License:        {}\n", meta.license));
-    out.push_str(&format!("URL:            {}\n", meta.url));
-    if !meta.vcs.is_empty() {
-        out.push_str(&format!("VCS:            {}\n", meta.vcs));
-    }
-    out.push_str(&format!("#!RemoteAsset:  sha256:{}\n", sha256));
-    out.push_str(&format!("Source0:        {}\n", source0));
-    out.push_str("BuildArch:      noarch\n");
-    out.push_str("BuildSystem:    pyproject\n\n");
-    if needs_pypi_name_global {
-        out.push_str("BuildOption(install):  -l %{pypi_name}\n\n");
-    } else {
-        out.push_str("BuildOption(install):  -l %{srcname}\n\n");
-    }
-    out.push_str("BuildRequires:  pyproject-rpm-macros\n");
-    out.push_str("BuildRequires:  pkgconfig(python3)\n\n");
-    out.push_str("Provides:       python3-%{srcname} = %{version}-%{release}\n");
-    out.push_str("%python_provide python3-%{srcname}\n\n");
-    out.push_str("%description\n");
-    out.push_str(&meta.description);
-    out.push_str("\n\n");
-    out.push_str("%generate_buildrequires\n");
-    out.push_str("%pyproject_buildrequires\n\n");
-    out.push_str("%files -f %{pyproject_files}\n\n");
-    out.push_str("%changelog\n");
-    out.push_str("%autochangelog\n");
-    out
-}
-
 fn filename_dist_name(filename: &str, version: &str) -> Option<String> {
     let suffixes = [format!("-{}.tar.gz", version), format!("-{}.tgz", version)];
     for suffix in suffixes {
@@ -1063,4 +1015,106 @@ fn re_md_link() -> &'static Regex {
 fn re_html_tag() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| Regex::new(r"<[^>]+>").unwrap())
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs::File;
+
+    use flate2::Compression;
+    use flate2::write::GzEncoder;
+    use serde_json::json;
+    use tar::{Builder, Header};
+    use tempfile::TempDir;
+
+    use crate::pypi::package::{FileDigest, PypiInfo, PypiReleaseFile};
+    use crate::pypi::{Pypi, TempResource};
+
+    use super::*;
+
+    fn archive(dir: &TempDir) -> std::path::PathBuf {
+        let path = dir.path().join("demo_dist-1.0.0.tar.gz");
+        let file = File::create(&path).unwrap();
+        let encoder = GzEncoder::new(file, Compression::default());
+        let mut builder = Builder::new(encoder);
+        let pkg_info = "Metadata-Version: 2.1\nSummary: A demo\nLicense: MIT\nHome-page: https://example.com\nProject-URL: Repository, https://github.com/example/demo\n\nThis is a longer package description for the canonical output.\n";
+        let mut header = Header::new_gnu();
+        header.set_size(pkg_info.len() as u64);
+        header.set_mode(0o644);
+        header.set_cksum();
+        builder
+            .append_data(&mut header, "demo-1.0.0/PKG-INFO", pkg_info.as_bytes())
+            .unwrap();
+        let encoder = builder.into_inner().unwrap();
+        encoder.finish().unwrap();
+        path
+    }
+
+    #[test]
+    fn produces_canonical_python_output() {
+        let dir = TempDir::new().unwrap();
+        let tarball = archive(&dir);
+        let package = Pypi {
+            name: "Demo.Dist",
+            version: "1.0.0".to_owned(),
+            info: PypiInfo {
+                author: None,
+                license: None,
+                summary: "A demo".to_owned(),
+                version: "1.0.0".to_owned(),
+                home_page: None,
+                package_url: None,
+                project_url: None,
+                project_urls: json!({}),
+                description: "Fallback description.".to_owned(),
+                classifiers: json!([]),
+            },
+            release_file: PypiReleaseFile {
+                filename: "demo_dist-1.0.0.tar.gz".to_owned(),
+                packagetype: "sdist".to_owned(),
+                yanked: false,
+                upload_time_iso_8601: "2026-01-01T00:00:00Z".to_owned(),
+                url: "https://files.pythonhosted.org/demo_dist-1.0.0.tar.gz".to_owned(),
+                digests: FileDigest {
+                    sha256: "a".repeat(64),
+                },
+            },
+            temp_resource: TempResource {
+                root_dir: dir,
+                tarball_path: tarball,
+            },
+        };
+
+        let output = package.output().unwrap();
+        let package = &output.packages[0];
+
+        assert_eq!(package.base.identity.name, "demo-dist");
+        assert_eq!(
+            package.base.identity.version,
+            PackageVersion::Raw("1.0.0".to_owned())
+        );
+        assert_eq!(package.base.description.summary.as_deref(), Some("A demo"));
+        assert_eq!(package.base.description.license.as_deref(), Some("MIT"));
+        assert_eq!(
+            package.base.description.url.as_deref(),
+            Some("https://github.com/example/demo")
+        );
+        assert_eq!(
+            package.base.description.description.as_deref(),
+            Some("This is a longer package description for the canonical output.")
+        );
+        assert_eq!(
+            output.source.filename.as_deref(),
+            Some("demo_dist-1.0.0.tar.gz")
+        );
+        assert_eq!(
+            output.source.checksum.as_deref(),
+            Some("a".repeat(64).as_str())
+        );
+
+        let Ecosystem::Python(python) = &package.ecosystem else {
+            panic!("expected Python package");
+        };
+        assert_eq!(python.pypi_name.as_deref(), Some("demo_dist"));
+    }
 }
