@@ -67,9 +67,7 @@ fn fetch_package<'a>(
     name: &'a str,
     version: Option<&'a str>,
 ) -> Result<takopack_python::pypi::Pypi<'a>> {
-    PypiFetcher::new(name, version)
-        .fetch()
-        .map_err(|error| anyhow::anyhow!("{error:?}"))
+    Ok(PypiFetcher::new(name, version).fetch()?)
 }
 
 fn run_spec(source: SourceCommand) -> Result<()> {

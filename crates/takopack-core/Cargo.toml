@@ -5,9 +5,14 @@ edition = "2024"
 license.workspace = true
 
 [dependencies]
-flate2 = { workspace = true }
+flate2 = { workspace = true, optional = true }
 semver = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-tar = { workspace = true }
-ureq = { workspace = true }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+tar = { workspace = true, optional = true }
+ureq = { workspace = true, optional = true }
+
+[features]
+default = ["network", "tarball"]
+network = ["dep:serde", "dep:serde_json", "dep:ureq"]
+tarball = ["dep:flate2", "dep:tar"]

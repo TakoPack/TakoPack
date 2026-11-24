@@ -5,17 +5,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use takopack_core::error::Result as CoreResult;
 use takopack_core::{
     Ecosystem, Package, PackageBase, PackageDescription, PackageIdentity, PackageVersion,
     PythonPackage, SourceArtifact,
 };
 
-use crate::pypi::{Pypi, package::PypiInfo};
+use crate::pypi::{Error, Pypi, package::PypiInfo};
 
-impl<'a> Pypi<'a> {
+impl Pypi<'_> {
     /// Build the canonical output consumed by `takopack`.
-    pub fn output(&self) -> CoreResult<takopack_core::Output> {
+    pub fn output(&self) -> Result<takopack_core::Output, Error> {
         let srcname = self.name().trim().to_lowercase().replace(['_', '.'], "-");
         let extracted_root = self.extract()?;
         let mut meta = SpecMeta {

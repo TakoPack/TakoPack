@@ -13,9 +13,14 @@ tempfile = { workspace = true }
 ureq = { workspace = true, default-features = true, features = ["tls"] }
 
 regex = { workspace = true }
-takopack-core = { workspace = true }
+takopack-core = { workspace = true, default-features = false, features = ["tarball"] }
 toml = { workspace = true }
 
 [dev-dependencies]
 flate2 = { workspace = true }
 tar = { workspace = true }
+
+[features]
+default = ["full"]
+full = ["core-reexport"]
+core-reexport = []

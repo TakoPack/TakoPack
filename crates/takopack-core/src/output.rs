@@ -285,34 +285,3 @@ mod tests {
         assert_eq!(requirement, VersionRequirement::Raw(">=3.9,<4".to_owned()));
     }
 }
-
-/// Fully resolved dependency data for Rust packaging.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct Resolution {
-    /// Registry dependencies with resolved versions.
-    pub dependencies: Vec<ResolvedDependency>,
-    /// Dependencies that need manual vendoring.
-    pub unsupported: Vec<UnsupportedDependency>,
-    /// A note when the resolution could only be produced partially.
-    pub note: Option<String>,
-}
-
-/// One resolved registry dependency.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolvedDependency {
-    /// Package name.
-    pub name: String,
-    /// Resolved version.
-    pub version: Version,
-    /// Dependency source.
-    pub source: DependencySource,
-}
-
-/// One dependency that cannot be represented by a normal registry BuildRequires.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UnsupportedDependency {
-    /// Package name.
-    pub name: String,
-    /// Dependency source.
-    pub source: DependencySource,
-}
