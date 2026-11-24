@@ -84,8 +84,44 @@ pub enum PypiReleasesError {
     FailedParseFiles(serde_json::Error),
 }
 
+impl std::fmt::Display for PypiReleasesError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::VersionNotFound => {
+                formatter.write_str("package has no files for the requested version")
+            }
+            Self::NoFilePicked => formatter.write_str("no usable sdist file was found"),
+            Self::FailedParseFiles(error) => {
+                write!(formatter, "failed to parse release files: {error}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for PypiReleasesError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::FailedParseFiles(error) => Some(error),
+            Self::VersionNotFound | Self::NoFilePicked => None,
+        }
+    }
+}
+
 impl From<serde_json::Error> for PypiReleasesError {
     fn from(value: serde_json::Error) -> Self {
         Self::FailedParseFiles(value)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_errors_display() {
+        assert_eq!(
+            PypiReleasesError::NoFilePicked.to_string(),
+            "no usable sdist file was found"
+        );
     }
 }

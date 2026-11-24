@@ -5,11 +5,17 @@ pub enum Error {
     CoreFunc(CoreError),
     VersionNotFound { name: String, version: String },
     CrateNotFound { name: String },
-    VersionNotSet,
     ChecksumMismatch { got: String, expected: String },
 }
 
-impl std::error::Error for Error {}
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Error::CoreFunc(error) => Some(error),
+            _ => None,
+        }
+    }
+}
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -17,7 +23,6 @@ impl std::fmt::Display for Error {
             Error::CoreFunc(error) => error.fmt(f),
             Error::VersionNotFound { name, version } => write!(f, "{}-{} not found", name, version),
             Error::CrateNotFound { name } => write!(f, "crate {} not found", name),
-            Error::VersionNotSet => write!(f, "version not set"),
             Error::ChecksumMismatch { got, expected } => {
                 write!(f, "checksum mismatch, expected {}, got {}", expected, got)
             }

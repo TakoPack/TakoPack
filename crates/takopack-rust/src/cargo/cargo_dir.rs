@@ -49,6 +49,22 @@ pub enum Error {
     CargoMetadata(cargo_metadata::Error),
 }
 
+impl std::fmt::Display for Error {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::CargoMetadata(error) => write!(formatter, "cargo metadata failed: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::CargoMetadata(error) => Some(error),
+        }
+    }
+}
+
 impl From<cargo_metadata::Error> for Error {
     fn from(value: cargo_metadata::Error) -> Self {
         Self::CargoMetadata(value)

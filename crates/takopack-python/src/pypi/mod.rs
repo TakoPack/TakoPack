@@ -8,7 +8,7 @@ use std::{
 };
 
 use package::PypiPackage;
-use takopack_core::{error::Result as CoreResult, tarball::extract_tar_gz};
+use takopack_core::tarball::extract_tar_gz;
 use tempfile::TempDir;
 
 use crate::pypi::{
@@ -33,9 +33,9 @@ impl<'a> PypiFetcher<'a> {
     }
 
     // Fetch from PyPI, validate and download the source tarball picked by version.
-    pub fn fetch(&self) -> Result<Pypi<'a>, FetchError> {
+    pub fn fetch(&self) -> Result<Pypi<'a>, Error> {
         let pypi_package: PypiPackage =
-            process::fetch_from_pypi(self.name).map_err(|e| FetchError::FetchPypi(e))?;
+            process::fetch_from_pypi(self.name).map_err(Error::FetchPypi)?;
 
         // Validate the version.
         let version = match self.version {
@@ -46,22 +46,22 @@ impl<'a> PypiFetcher<'a> {
         let files = pypi_package
             .releases
             .get_files(version)
-            .map_err(|e| FetchError::GetVersion(e))?;
+            .map_err(Error::GetVersion)?;
         let release_file = process::pick_release_file(files)
-            .ok_or_else(|| FetchError::PickFile(PypiReleasesError::NoFilePicked))?;
+            .ok_or_else(|| Error::PickFile(PypiReleasesError::NoFilePicked))?;
 
         let temp_dir = tempfile::Builder::new()
             .prefix("takopack-py-")
             .tempdir_in(self.temp_root.unwrap_or("."))
-            .map_err(|e| FetchError::CreateTempFile(e))?;
+            .map_err(Error::CreateTempDir)?;
 
         let archive_path = temp_dir.path().join(&release_file.filename);
 
         // Validate release_file checksum.
         process::download_pypi_release_file(&archive_path, &release_file)
-            .map_err(|e| FetchError::DownloadReleaseFile(e))?;
+            .map_err(Error::DownloadReleaseFile)?;
         process::verify_release_file_sha256(&archive_path, &release_file)
-            .map_err(|e| FetchError::Sha256Check(e))?;
+            .map_err(Error::Sha256Check)?;
 
         Ok(Pypi {
             name: self.name,
@@ -76,14 +76,72 @@ impl<'a> PypiFetcher<'a> {
     }
 }
 
+/// Failure while fetching, verifying, extracting or projecting a PyPI package.
 #[derive(Debug)]
-pub enum FetchError {
+pub enum Error {
+    /// Package metadata could not be fetched from PyPI.
     FetchPypi(FetchPypiError),
+    /// Release files for the requested version could not be selected.
     GetVersion(PypiReleasesError),
+    /// No usable source distribution was available.
     PickFile(PypiReleasesError),
-    CreateTempFile(std::io::Error),
+    /// The temporary resource directory could not be created.
+    CreateTempDir(std::io::Error),
+    /// The release archive could not be downloaded.
     DownloadReleaseFile(ReleaseFileDownloadError),
+    /// The release archive checksum could not be verified.
     Sha256Check(VerifyError),
+    /// The release archive could not be extracted or read.
+    Extract(takopack_core::error::Error),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::FetchPypi(error) => {
+                write!(formatter, "failed to fetch package metadata: {error}")
+            }
+            Self::GetVersion(error) => write!(formatter, "failed to select release files: {error}"),
+            Self::PickFile(error) => {
+                write!(formatter, "failed to pick a source distribution: {error}")
+            }
+            Self::CreateTempDir(error) => {
+                write!(formatter, "failed to create temporary directory: {error}")
+            }
+            Self::DownloadReleaseFile(error) => {
+                write!(formatter, "failed to download release archive: {error}")
+            }
+            Self::Sha256Check(error) => {
+                write!(formatter, "failed to verify release archive: {error}")
+            }
+            Self::Extract(error) => write!(formatter, "failed to extract release archive: {error}"),
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::FetchPypi(error) => Some(error),
+            Self::GetVersion(error) | Self::PickFile(error) => Some(error),
+            Self::CreateTempDir(error) => Some(error),
+            Self::DownloadReleaseFile(error) => Some(error),
+            Self::Sha256Check(error) => Some(error),
+            Self::Extract(error) => Some(error),
+        }
+    }
+}
+
+impl From<takopack_core::error::Error> for Error {
+    fn from(error: takopack_core::error::Error) -> Self {
+        Self::Extract(error)
+    }
+}
+
+impl From<std::io::Error> for Error {
+    fn from(error: std::io::Error) -> Self {
+        Self::Extract(takopack_core::error::Error::Io(error))
+    }
 }
 
 #[derive(Debug)]
@@ -126,7 +184,7 @@ impl<'a> Pypi<'a> {
         &self.temp_resource.tarball_path
     }
 
-    pub fn extract(&self) -> CoreResult<PathBuf> {
+    pub fn extract(&self) -> Result<PathBuf, Error> {
         fn detect_extract_root(extract_dir: &Path) -> Result<PathBuf, std::io::Error> {
             let entries = fs::read_dir(extract_dir)?;
             let mut dirs = Vec::new();

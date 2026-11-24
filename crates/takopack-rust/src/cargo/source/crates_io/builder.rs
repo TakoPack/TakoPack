@@ -76,9 +76,11 @@ fn fetch_data_from_sprase_index(name: &str) -> Result<Vec<CrateInfo>, Error> {
 
     match fetch_jsonl(&url) {
         Ok(v) => Ok(v),
-        Err(CoreError::Network(ureq::Error::Status(404, _))) => Err(Error::CrateNotFound {
-            name: name.to_owned(),
-        }),
+        Err(CoreError::Network(error)) if matches!(error.as_ref(), ureq::Error::Status(404, _)) => {
+            Err(Error::CrateNotFound {
+                name: name.to_owned(),
+            })
+        }
         Err(e) => Err(e.into()),
     }
 }

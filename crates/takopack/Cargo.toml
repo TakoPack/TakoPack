@@ -13,7 +13,7 @@ clap = { workspace = true, features = ["derive"] }
 env_logger = { workspace = true }
 nu-ansi-term = { workspace = true }
 semver = { workspace = true }
-takopack-core = { workspace = true }
+takopack-core = { workspace = true, default-features = false }
 takopack-python = { workspace = true }
-takopack-rust = { workspace = true }
+takopack-rust = { workspace = true, features = ["resolution"] }
 tempfile = { workspace = true }

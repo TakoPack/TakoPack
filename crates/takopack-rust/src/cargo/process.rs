@@ -3,7 +3,7 @@
 //! [`Process`] owns a [`CargoSource`], loads and extracts it into the caller
 //! provided base directory, asks cargo for metadata, parses that metadata with
 //! the internal metadata parser and projects it into a downstream-facing
-//! [`Output`]. Package selection is left to callers through [`Output`].
+//! `Output`. Package selection is left to callers through `Output`.
 
 use std::{
     cell::OnceCell,
@@ -11,11 +11,14 @@ use std::{
 };
 
 use crate::cargo::{
+    MetadataError,
     cargo_dir::CargoDir,
-    metadata, output, resolution,
+    metadata, output,
     source::{Archive, CargoSource},
 };
-use takopack_core::{Output, Resolution};
+#[cfg(feature = "resolution")]
+use crate::cargo::{Resolution, ResolutionError};
+use takopack_core::Output;
 
 /// Loading pipeline for one source archive.
 #[derive(Debug)]
@@ -25,6 +28,7 @@ where
 {
     source: S,
     output: OnceCell<Output>,
+    #[cfg(feature = "resolution")]
     resolution: OnceCell<Resolution>,
     base_path: PathBuf,
 }
@@ -38,6 +42,7 @@ where
         Self {
             source,
             output: OnceCell::new(),
+            #[cfg(feature = "resolution")]
             resolution: OnceCell::new(),
             base_path: base_dir.as_ref().to_path_buf(),
         }
@@ -49,7 +54,7 @@ where
     }
 
     /// Load the source, extract it, obtain cargo metadata, parse it and build
-    /// the downstream [`Output`].
+    /// the downstream `Output`.
     ///
     /// The first successful call returns the output; later calls return the
     /// same output without doing the work again.
@@ -81,12 +86,12 @@ where
     }
 
     /// Resolve the full dependency graph into canonical data.
+    #[cfg(feature = "resolution")]
     pub fn resolve(&mut self) -> Result<&Resolution, Error> {
         if self.resolution.get().is_none() {
             let resolution = {
                 let output = self.load()?;
-                resolution::resolve(&output.root, output)
-                    .map_err(|error| Error::Resolution(error.to_string()))?
+                crate::cargo::resolution::resolve(&output.root, output)?
             };
             self.resolution
                 .set(resolution)
@@ -113,11 +118,26 @@ pub enum Error {
     /// `cargo metadata` could not be obtained.
     CargoDir(crate::cargo::cargo_dir::Error),
     /// Cargo metadata could not be parsed.
-    Metadata(String),
+    Metadata(MetadataError),
     /// The full dependency graph could not be resolved.
-    Resolution(String),
+    #[cfg(feature = "resolution")]
+    Resolution(ResolutionError),
     /// A filesystem operation failed.
     Io(std::io::Error),
+}
+
+impl Error {
+    /// The concrete source or archive error, when one is available.
+    ///
+    /// The source and archive traits have their own error types, so this crate
+    /// keeps them boxed. Callers that know the concrete type can recover it
+    /// with `downcast_ref`.
+    pub fn source_error(&self) -> Option<&(dyn std::error::Error + Send + Sync + 'static)> {
+        match self {
+            Self::Source(error) | Self::Archive(error) => Some(error.as_ref()),
+            _ => None,
+        }
+    }
 }
 
 impl std::fmt::Display for Error {
@@ -126,8 +146,9 @@ impl std::fmt::Display for Error {
             Self::NotLoaded => formatter.write_str("process has not been loaded yet"),
             Self::Source(error) => write!(formatter, "failed to load source: {error}"),
             Self::Archive(error) => write!(formatter, "failed to extract source archive: {error}"),
-            Self::CargoDir(error) => write!(formatter, "failed to read cargo metadata: {error:?}"),
+            Self::CargoDir(error) => write!(formatter, "failed to read cargo metadata: {error}"),
             Self::Metadata(error) => write!(formatter, "failed to parse cargo metadata: {error}"),
+            #[cfg(feature = "resolution")]
             Self::Resolution(error) => write!(formatter, "failed to resolve dependencies: {error}"),
             Self::Io(error) => write!(formatter, "i/o error: {error}"),
         }
@@ -138,8 +159,12 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Source(error) | Self::Archive(error) => Some(error.as_ref()),
+            Self::CargoDir(error) => Some(error),
+            Self::Metadata(error) => Some(error),
+            #[cfg(feature = "resolution")]
+            Self::Resolution(error) => Some(error),
             Self::Io(error) => Some(error),
-            _ => None,
+            Self::NotLoaded => None,
         }
     }
 }
@@ -156,9 +181,16 @@ impl From<crate::cargo::cargo_dir::Error> for Error {
     }
 }
 
-impl From<metadata::Error> for Error {
-    fn from(error: metadata::Error) -> Self {
-        Self::Metadata(error.to_string())
+impl From<MetadataError> for Error {
+    fn from(error: MetadataError) -> Self {
+        Self::Metadata(error)
+    }
+}
+
+#[cfg(feature = "resolution")]
+impl From<ResolutionError> for Error {
+    fn from(error: ResolutionError) -> Self {
+        Self::Resolution(error)
     }
 }
 
@@ -267,5 +299,16 @@ path = "lib.rs"
         let first = process.load().unwrap() as *const Output;
         let second = process.load().unwrap() as *const Output;
         assert_eq!(first, second);
+    }
+
+    #[test]
+    fn metadata_error_displays_and_chains() {
+        let error = Error::from(crate::cargo::MetadataError::NoWorkspaceMembers);
+
+        assert_eq!(
+            error.to_string(),
+            "failed to parse cargo metadata: cargo metadata contains no workspace members"
+        );
+        assert!(std::error::Error::source(&error).is_some());
     }
 }

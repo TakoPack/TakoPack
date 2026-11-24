@@ -1,15 +1,81 @@
-//! Resolve the full Cargo dependency graph into language-neutral data.
+//! Resolve the full Cargo dependency graph into canonical data.
+//!
+//! This module backs binary/workspace packaging, which needs every transitive
+//! crate in the build environment rather than only the direct dependencies.
+//! It prefers `Cargo.lock`, falls back to `cargo metadata`, and finally to the
+//! direct dependency declarations already present in [`Output`].
 
 use std::path::Path;
 
-use anyhow::{Context, Result};
 use cargo_metadata::MetadataCommand;
 use semver::Version;
-use takopack_core::{
-    DependencySource, Output, Resolution, ResolvedDependency, UnsupportedDependency,
-};
+use takopack_core::{DependencySource, Output};
 
-pub(crate) fn resolve(root: &Path, output: &Output) -> Result<Resolution> {
+/// Fully resolved dependency data for Rust packaging.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Resolution {
+    /// Registry dependencies with resolved versions.
+    pub dependencies: Vec<ResolvedDependency>,
+    /// Dependencies that need manual vendoring.
+    pub unsupported: Vec<UnsupportedDependency>,
+    /// A note when the resolution could only be produced partially.
+    pub note: Option<String>,
+}
+
+/// One resolved registry dependency.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResolvedDependency {
+    /// Package name.
+    pub name: String,
+    /// Resolved version.
+    pub version: Version,
+    /// Dependency source.
+    pub source: DependencySource,
+}
+
+/// One dependency that cannot be represented by a normal registry BuildRequires.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnsupportedDependency {
+    /// Package name.
+    pub name: String,
+    /// Dependency source.
+    pub source: DependencySource,
+}
+
+/// Failure while reading or resolving the Cargo dependency graph.
+#[derive(Debug)]
+pub enum Error {
+    /// `Cargo.lock` exists but could not be read.
+    ReadLock(std::io::Error),
+    /// `Cargo.lock` could not be parsed as TOML.
+    ParseLock(toml::de::Error),
+    /// `cargo metadata` could not be executed.
+    CargoMetadata(cargo_metadata::Error),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::ReadLock(error) => write!(formatter, "failed to read Cargo.lock: {error}"),
+            Self::ParseLock(error) => write!(formatter, "failed to parse Cargo.lock: {error}"),
+            Self::CargoMetadata(error) => {
+                write!(formatter, "failed to run cargo metadata: {error}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for Error {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::ReadLock(error) => Some(error),
+            Self::ParseLock(error) => Some(error),
+            Self::CargoMetadata(error) => Some(error),
+        }
+    }
+}
+
+pub(crate) fn resolve(root: &Path, output: &Output) -> Result<Resolution, Error> {
     let mut unsupported = direct_unsupported(output);
     let mut note = None;
 
@@ -63,14 +129,14 @@ struct LockPackage {
     source: Option<String>,
 }
 
-fn read_lock(root: &Path) -> Result<Option<Vec<LockPackage>>> {
+fn read_lock(root: &Path) -> Result<Option<Vec<LockPackage>>, Error> {
     let path = root.join("Cargo.lock");
     let lock = match std::fs::read_to_string(&path) {
         Ok(lock) => lock,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error).context("failed to read Cargo.lock"),
+        Err(error) => return Err(Error::ReadLock(error)),
     };
-    let lock: toml::Value = toml::from_str(&lock).context("failed to parse Cargo.lock")?;
+    let lock: toml::Value = toml::from_str(&lock).map_err(Error::ParseLock)?;
     let Some(packages) = lock.get("package").and_then(toml::Value::as_array) else {
         return Ok(Some(Vec::new()));
     };
@@ -92,12 +158,14 @@ fn read_lock(root: &Path) -> Result<Option<Vec<LockPackage>>> {
     ))
 }
 
-fn full_metadata(root: &Path) -> Result<(Vec<ResolvedDependency>, Vec<UnsupportedDependency>)> {
+fn full_metadata(
+    root: &Path,
+) -> Result<(Vec<ResolvedDependency>, Vec<UnsupportedDependency>), Error> {
     let mut command = MetadataCommand::new();
     command
         .manifest_path(root.join("Cargo.toml"))
         .current_dir(root);
-    let metadata = command.exec().context("failed to run cargo metadata")?;
+    let metadata = command.exec().map_err(Error::CargoMetadata)?;
 
     let mut dependencies = Vec::new();
     let mut unsupported = Vec::new();
