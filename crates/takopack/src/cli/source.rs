@@ -39,3 +39,71 @@ pub enum SourceCommand {
         path: PathBuf,
     },
 }
+
+use anyhow::Result;
+use takopack_rust::cargo::source::{
+    CargoSource, FromLocalArchive, TarGzArchive,
+    crates_io::{FromCratesIo, FromCratesIoBuilder},
+    remote::{FromRemote, FromRemoteBuilder},
+};
+
+/// A concrete Rust source selected by [`SourceCommand`].
+#[derive(Debug)]
+pub(crate) enum RustSource {
+    CratesIo(FromCratesIo),
+    Remote(FromRemote),
+    Local(FromLocalArchive),
+}
+
+/// Unified error for the CLI-selected Rust source.
+#[derive(Debug)]
+pub(crate) struct RustSourceError(Box<dyn std::error::Error + Send + Sync>);
+
+impl std::fmt::Display for RustSourceError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(formatter)
+    }
+}
+
+impl std::error::Error for RustSourceError {}
+
+impl SourceCommand {
+    pub(crate) fn into_source(self) -> Result<RustSource> {
+        match self {
+            Self::CratesIo { name, version } => {
+                let mut builder = FromCratesIoBuilder::new(name);
+                if let Some(version) = version {
+                    builder.version(version);
+                }
+                Ok(RustSource::CratesIo(builder.resolve()?))
+            }
+            Self::Remote { url, checksum } => {
+                let mut builder = FromRemoteBuilder::new(url);
+                if let Some(checksum) = checksum {
+                    builder = builder.checksum(checksum);
+                }
+                Ok(RustSource::Remote(builder.build()))
+            }
+            Self::Local { path } => Ok(RustSource::Local(FromLocalArchive::new(path))),
+        }
+    }
+}
+
+impl CargoSource for RustSource {
+    type Error = RustSourceError;
+    type Archive = TarGzArchive;
+
+    fn fetch(&self, destination: &std::path::Path) -> Result<Self::Archive, Self::Error> {
+        match self {
+            Self::CratesIo(source) => source
+                .fetch(destination)
+                .map_err(|error| RustSourceError(Box::new(error))),
+            Self::Remote(source) => source
+                .fetch(destination)
+                .map_err(|error| RustSourceError(Box::new(error))),
+            Self::Local(source) => source
+                .fetch(destination)
+                .map_err(|error| RustSourceError(Box::new(error))),
+        }
+    }
+}

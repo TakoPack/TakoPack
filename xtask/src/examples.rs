@@ -61,13 +61,17 @@ impl Example {
         .with_context(|| format!("failed to parse {}", config_path.display()))?;
 
         let spec = match config.source {
-            Source::Remote { url, package } => {
-                run_takopack(root, &["binary", "--url", &url, "--package", &package])?
-            }
+            Source::Remote { url, package } => run_takopack(
+                root,
+                &["rust", "binary", "--url", &url, "--package", &package],
+            )?,
             Source::Local { path, package } => {
                 let path = self.dir.join(path);
                 let path = path.to_str().context("non-UTF-8 local archive path")?;
-                run_takopack(root, &["binary", "--path", path, "--package", &package])?
+                run_takopack(
+                    root,
+                    &["rust", "binary", "--path", path, "--package", &package],
+                )?
             }
         };
 

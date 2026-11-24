@@ -1,22 +1,19 @@
-//! Terminal formatting and printing for `takopack_rust::cargo::Output`.
-//!
-//! [`super::spec`] renders RPM specs. This module renders the curated
-//! [`Output`] itself for humans: sections, aligned fields, feature graphs with
-//! `->` relations and colored labels.
+//! Terminal rendering for the canonical Output.
 
 use std::fmt::Write as _;
 use std::io::{self, IsTerminal};
 
 use anyhow::Result;
 use nu_ansi_term::Color;
+use takopack_core::{Dependency, Ecosystem, Output, Package, TargetKind};
+use takopack_rust::cargo::Process;
 use takopack_rust::cargo::source::CargoSource;
-use takopack_rust::cargo::{Dependency, Ecosystem, Output, Package, Process, TargetKind};
 use tempfile::TempDir;
 
 use crate::rpm::dependencies::dependency_requirements;
 
-/// Load `source` and print the formatted [`Output`](takopack_rust::cargo::Output).
-pub fn run<S>(source: S) -> Result<()>
+/// Load `source` and print the formatted canonical output.
+pub(crate) fn run<S>(source: S) -> Result<()>
 where
     S: CargoSource,
 {
@@ -24,303 +21,290 @@ where
 
     let mut process = Process::from(source, tempdir.path());
     process.load()?;
-    print(process.output()?);
+    print_output(process.output()?);
     Ok(())
 }
 
-fn print(output: &Output) {
+/// Print an already-produced canonical output.
+pub(crate) fn print_output(output: &Output) {
     let color = io::stdout().is_terminal() && std::env::var_os("NO_COLOR").is_none();
-    print!("{}", render(output, color));
+    print!("{}", OutputView::new(color).render(output));
 }
 
+/// Render a canonical output as terminal text.
+#[cfg(test)]
 fn render(output: &Output, color: bool) -> String {
-    let mut out = String::new();
-
-    writeln!(out, "{}", bold("TakoPack Output", Color::Cyan, color)).unwrap();
-    writeln!(out, "{}", paint(&"═".repeat(56), Color::DarkGray, color)).unwrap();
-    writeln!(out).unwrap();
-
-    writeln!(out, "{}", bold("SOURCE", Color::Cyan, color)).unwrap();
-    source_field(
-        &mut out,
-        color,
-        "archive",
-        &output.source.path.display().to_string(),
-    );
-    source_field(
-        &mut out,
-        color,
-        "sha256",
-        output.source.checksum.as_deref().unwrap_or("(none)"),
-    );
-    source_field(
-        &mut out,
-        color,
-        "url",
-        output.source.url.as_deref().unwrap_or("(none)"),
-    );
-    source_field(&mut out, color, "root", &output.root.display().to_string());
-    writeln!(out).unwrap();
-
-    writeln!(
-        out,
-        "{}  {}",
-        bold("PACKAGES", Color::Cyan, color),
-        paint(&output.packages.len().to_string(), Color::Yellow, color)
-    )
-    .unwrap();
-
-    for package in &output.packages {
-        writeln!(out).unwrap();
-        render_package(&mut out, color, package);
-    }
-
-    writeln!(out).unwrap();
-    writeln!(
-        out,
-        "{}",
-        paint(
-            "legend  (feature) = Cargo feature   -> = relationship   pkg-1/feat = RPM capability",
-            Color::DarkGray,
-            color
-        )
-    )
-    .unwrap();
-
-    out
+    OutputView::new(color).render(output)
 }
 
-fn render_package(out: &mut String, color: bool, package: &Package) {
-    let mut header = format!(
-        "  {} {}",
-        bold(&package.base.identity.name, Color::Cyan, color),
-        paint(
-            &package.base.identity.version.to_string(),
-            Color::Yellow,
-            color
-        )
-    );
-    let badges = badges(color, package);
-    if !badges.is_empty() {
-        header.push_str("  ");
-        header.push_str(&badges);
-    }
-    writeln!(out, "{header}").unwrap();
-
-    if let Some(description) = package.base.description.description.as_deref().or(package
-        .base
-        .description
-        .summary
-        .as_deref())
-    {
-        writeln!(
-            out,
-            "    {}",
-            paint(&description.replace('\n', " "), Color::DarkGray, color)
-        )
-        .unwrap();
-    }
-
-    if let Ecosystem::Rust(rust) = &package.ecosystem
-        && let Some(rust_version) = &rust.rust_version
-    {
-        package_field(out, color, "rust-version", &rust_version.to_string());
-    }
-    match &package.base.description.license {
-        Some(license) => package_field(out, color, "license", license),
-        None => package_field(out, color, "license", &missing(color)),
-    }
-    if let Some(url) = &package.base.description.url {
-        package_field(out, color, "url", url);
-    }
-    if let Some(vcs) = &package.base.description.vcs {
-        package_field(out, color, "vcs", vcs);
-    }
-    if let Some(readme) = &package.base.readme {
-        package_field(out, color, "readme", &readme.display().to_string());
-    }
-    if let Some(license_file) = &package.base.license_file {
-        package_field(
-            out,
-            color,
-            "license-file",
-            &license_file.display().to_string(),
-        );
-    }
-    if let Ecosystem::Rust(rust) = &package.ecosystem
-        && let Some(links) = &rust.links
-    {
-        package_field(out, color, "links", links);
-    }
-    let bins = package_bins(package);
-    let bins = if bins.is_empty() {
-        missing(color)
-    } else {
-        paint(&bins.join(", "), Color::Green, color)
-    };
-    package_field(out, color, "binaries", &bins);
-
-    writeln!(out).unwrap();
-    writeln!(out, "    {}", bold("GRAPH", Color::Cyan, color)).unwrap();
-    render_node(out, color, "base", &[], &package.base.dependencies);
-    for feature in &package.base.features {
-        let requires: Vec<String> = feature
-            .features
-            .iter()
-            .filter(|name| !name.is_empty() && name.as_str() != feature.name)
-            .cloned()
-            .collect();
-        render_node(out, color, &feature.name, &requires, &feature.dependencies);
-    }
-    if !package.base.features.is_empty() {
-        writeln!(
-            out,
-            "      {}",
-            paint("every feature also requires (base)", Color::DarkGray, color)
-        )
-        .unwrap();
-    }
-}
-
-fn render_node(
-    out: &mut String,
+struct OutputView {
+    out: String,
     color: bool,
-    name: &str,
-    requires: &[String],
-    dependencies: &[Dependency],
-) {
-    let mut header = format!("      {}", feature_label(color, name));
-    if !requires.is_empty() {
-        header.push(' ');
-        header.push_str(&paint("->", Color::Blue, color));
-        header.push(' ');
-        let requires: Vec<String> = requires
-            .iter()
-            .map(|required| feature_label(color, required))
-            .collect();
-        header.push_str(&requires.join(&paint(", ", Color::DarkGray, color)));
-    }
-    writeln!(out, "{header}").unwrap();
+}
 
-    if requires.is_empty() && dependencies.is_empty() && name != "base" {
+impl OutputView {
+    fn new(color: bool) -> Self {
+        Self {
+            out: String::new(),
+            color,
+        }
+    }
+
+    fn render(mut self, output: &Output) -> String {
+        writeln!(self.out, "{}", self.bold("TakoPack Output", Color::Cyan)).unwrap();
+        writeln!(self.out, "{}", self.paint(&"═".repeat(56), Color::DarkGray)).unwrap();
+        writeln!(self.out).unwrap();
+
+        writeln!(self.out, "{}", self.bold("SOURCE", Color::Cyan)).unwrap();
+        self.source_field("archive", &output.source.path.display().to_string());
+        self.source_field(
+            "sha256",
+            output.source.checksum.as_deref().unwrap_or("(none)"),
+        );
+        self.source_field("url", output.source.url.as_deref().unwrap_or("(none)"));
+        self.source_field("root", &output.root.display().to_string());
+        writeln!(self.out).unwrap();
+
         writeln!(
-            out,
-            "        {}",
-            paint("(no extra dependencies)", Color::DarkGray, color)
+            self.out,
+            "{}  {}",
+            self.bold("PACKAGES", Color::Cyan),
+            self.paint(&output.packages.len().to_string(), Color::Yellow)
         )
         .unwrap();
+
+        for package in &output.packages {
+            writeln!(self.out).unwrap();
+            self.package(package);
+        }
+
+        writeln!(self.out).unwrap();
+        writeln!(
+            self.out,
+            "{}",
+            self.paint(
+                "legend  (feature) = Cargo feature   -> = relationship   pkg-1/feat = RPM capability",
+                Color::DarkGray
+            )
+        )
+        .unwrap();
+
+        self.out
     }
 
-    for dependency in dependencies {
-        for capability in dependency_requirements(dependency) {
+    fn package(&mut self, package: &Package) {
+        let mut header = format!(
+            "  {} {}",
+            self.bold(&package.base.identity.name, Color::Cyan),
+            self.paint(&package.base.identity.version.to_string(), Color::Yellow)
+        );
+        let badges = self.badges(package);
+        if !badges.is_empty() {
+            header.push_str("  ");
+            header.push_str(&badges);
+        }
+        writeln!(self.out, "{header}").unwrap();
+
+        if let Some(description) = package.base.description.description.as_deref().or(package
+            .base
+            .description
+            .summary
+            .as_deref())
+        {
             writeln!(
-                out,
-                "        {} {}",
-                paint("->", Color::Blue, color),
-                paint(&capability, Color::Green, color)
+                self.out,
+                "    {}",
+                self.paint(&description.replace('\n', " "), Color::DarkGray)
+            )
+            .unwrap();
+        }
+
+        if let Ecosystem::Rust(rust) = &package.ecosystem
+            && let Some(rust_version) = &rust.rust_version
+        {
+            self.package_field("rust-version", &rust_version.to_string());
+        }
+        match &package.base.description.license {
+            Some(license) => self.package_field("license", license),
+            None => self.package_field("license", &self.missing()),
+        }
+        if let Some(url) = &package.base.description.url {
+            self.package_field("url", url);
+        }
+        if let Some(vcs) = &package.base.description.vcs {
+            self.package_field("vcs", vcs);
+        }
+        if let Some(readme) = &package.base.readme {
+            self.package_field("readme", &readme.display().to_string());
+        }
+        if let Some(license_file) = &package.base.license_file {
+            self.package_field("license-file", &license_file.display().to_string());
+        }
+        if let Ecosystem::Rust(rust) = &package.ecosystem
+            && let Some(links) = &rust.links
+        {
+            self.package_field("links", links);
+        }
+        let bins = self.package_bins(package);
+        let bins = if bins.is_empty() {
+            self.missing()
+        } else {
+            self.paint(&bins.join(", "), Color::Green)
+        };
+        self.package_field("binaries", &bins);
+
+        writeln!(self.out).unwrap();
+        writeln!(self.out, "    {}", self.bold("GRAPH", Color::Cyan)).unwrap();
+        self.node("base", &[], &package.base.dependencies);
+        for feature in &package.base.features {
+            let requires: Vec<String> = feature
+                .features
+                .iter()
+                .filter(|name| !name.is_empty() && name.as_str() != feature.name)
+                .cloned()
+                .collect();
+            self.node(&feature.name, &requires, &feature.dependencies);
+        }
+        if !package.base.features.is_empty() {
+            writeln!(
+                self.out,
+                "      {}",
+                self.paint("every feature also requires (base)", Color::DarkGray)
             )
             .unwrap();
         }
     }
-}
 
-fn source_field(out: &mut String, color: bool, label: &str, value: &str) {
-    writeln!(
-        out,
-        "  {}  {}",
-        paint(&format!("{label:<10}"), Color::DarkGray, color),
-        value
-    )
-    .unwrap();
-}
+    fn node(&mut self, name: &str, requires: &[String], dependencies: &[Dependency]) {
+        let mut header = format!("      {}", self.feature_label(name));
+        if !requires.is_empty() {
+            header.push(' ');
+            header.push_str(&self.paint("->", Color::Blue));
+            header.push(' ');
+            let requires: Vec<String> = requires
+                .iter()
+                .map(|required| self.feature_label(required))
+                .collect();
+            header.push_str(&requires.join(&self.paint(", ", Color::DarkGray)));
+        }
+        writeln!(self.out, "{header}").unwrap();
 
-fn package_field(out: &mut String, color: bool, label: &str, value: &str) {
-    writeln!(
-        out,
-        "    {}  {}",
-        paint(&format!("{label:<12}"), Color::DarkGray, color),
-        value
-    )
-    .unwrap();
-}
+        if requires.is_empty() && dependencies.is_empty() && name != "base" {
+            writeln!(
+                self.out,
+                "        {}",
+                self.paint("(no extra dependencies)", Color::DarkGray)
+            )
+            .unwrap();
+        }
 
-fn package_bins(package: &Package) -> Vec<String> {
-    package
-        .base
-        .targets
-        .iter()
-        .filter(|target| target.kind == TargetKind::Binary)
-        .map(|target| target.name.clone())
-        .collect()
-}
-
-fn badges(color: bool, package: &Package) -> String {
-    let mut badges = Vec::new();
-    if package
-        .base
-        .targets
-        .iter()
-        .any(|target| target.kind == TargetKind::Library)
-    {
-        badges.push("[lib]".to_owned());
+        for dependency in dependencies {
+            for capability in dependency_requirements(dependency) {
+                writeln!(
+                    self.out,
+                    "        {} {}",
+                    self.paint("->", Color::Blue),
+                    self.paint(&capability, Color::Green)
+                )
+                .unwrap();
+            }
+        }
     }
-    if package
-        .base
-        .targets
-        .iter()
-        .any(|target| target.kind == TargetKind::ProcMacro)
-    {
-        badges.push("[proc-macro]".to_owned());
-    }
-    let bins = package_bins(package);
-    if !bins.is_empty() {
-        badges.push(format!("[bins: {}]", bins.join(", ")));
-    }
-    if badges.is_empty() {
-        return paint("[no targets]", Color::DarkGray, color);
-    }
-    paint(&badges.join(" "), Color::Green, color)
-}
 
-fn feature_label(color: bool, name: &str) -> String {
-    let label = format!("({name})");
-    match name {
-        "base" => bold(&label, Color::Yellow, color),
-        "default" => bold(&label, Color::Purple, color),
-        _ => paint(&label, Color::Purple, color),
+    fn source_field(&mut self, label: &str, value: &str) {
+        writeln!(
+            self.out,
+            "  {}  {}",
+            self.paint(&format!("{label:<10}"), Color::DarkGray),
+            value
+        )
+        .unwrap();
+    }
+
+    fn package_field(&mut self, label: &str, value: &str) {
+        writeln!(
+            self.out,
+            "    {}  {}",
+            self.paint(&format!("{label:<12}"), Color::DarkGray),
+            value
+        )
+        .unwrap();
+    }
+
+    fn package_bins(&self, package: &Package) -> Vec<String> {
+        package
+            .base
+            .targets
+            .iter()
+            .filter(|target| target.kind == TargetKind::Binary)
+            .map(|target| target.name.clone())
+            .collect()
+    }
+
+    fn badges(&self, package: &Package) -> String {
+        let mut badges = Vec::new();
+        if package
+            .base
+            .targets
+            .iter()
+            .any(|target| target.kind == TargetKind::Library)
+        {
+            badges.push("[lib]".to_owned());
+        }
+        if package
+            .base
+            .targets
+            .iter()
+            .any(|target| target.kind == TargetKind::ProcMacro)
+        {
+            badges.push("[proc-macro]".to_owned());
+        }
+        let bins = self.package_bins(package);
+        if !bins.is_empty() {
+            badges.push(format!("[bins: {}]", bins.join(", ")));
+        }
+        if badges.is_empty() {
+            return self.paint("[no targets]", Color::DarkGray);
+        }
+        self.paint(&badges.join(" "), Color::Green)
+    }
+
+    fn feature_label(&self, name: &str) -> String {
+        let label = format!("({name})");
+        match name {
+            "base" => self.bold(&label, Color::Yellow),
+            "default" => self.bold(&label, Color::Purple),
+            _ => self.paint(&label, Color::Purple),
+        }
+    }
+
+    fn missing(&self) -> String {
+        self.paint("(none)", Color::DarkGray)
+    }
+
+    fn paint(&self, text: &str, color: Color) -> String {
+        if self.color {
+            color.paint(text).to_string()
+        } else {
+            text.to_owned()
+        }
+    }
+
+    fn bold(&self, text: &str, color: Color) -> String {
+        if self.color {
+            color.bold().paint(text).to_string()
+        } else {
+            text.to_owned()
+        }
     }
 }
-
-fn missing(color: bool) -> String {
-    paint("(none)", Color::DarkGray, color)
-}
-
-fn paint(text: &str, color: Color, enabled: bool) -> String {
-    if enabled {
-        color.paint(text).to_string()
-    } else {
-        text.to_owned()
-    }
-}
-
-fn bold(text: &str, color: Color, enabled: bool) -> String {
-    if enabled {
-        color.bold().paint(text).to_string()
-    } else {
-        text.to_owned()
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Shared Output -> RPM capability formatting (also used by `spec.rs`).
-// ---------------------------------------------------------------------------
 
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
 
     use semver::{Version, VersionReq};
-    use takopack_rust::cargo::{
+    use takopack_core::{
         Dependency, DependencyKind, DependencySource, Ecosystem, Feature, Output, Package,
         PackageBase, PackageDescription, PackageIdentity, PackageVersion, RustPackage,
         SourceArtifact, Target, TargetKind, VersionRequirement,
@@ -435,8 +419,7 @@ mod tests {
 
     #[test]
     fn renders_sections_and_graph_without_color() {
-        let output = output();
-        let rendered = render(&output, false);
+        let rendered = render(&output(), false);
 
         assert!(rendered.contains("TakoPack Output"));
         assert!(rendered.contains("SOURCE"));

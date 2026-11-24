@@ -5,10 +5,12 @@
 //!
 //! ## For Developer:
 //!
-//! You might want to read https://crates.io/data-access first.
+//! You might want to read <https://crates.io/data-access> first.
 
 mod builder;
 mod crates_io;
 mod error;
 
 pub use builder::FromCratesIoBuilder;
+
+pub use crates_io::FromCratesIo;
