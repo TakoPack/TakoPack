@@ -3,6 +3,7 @@
 #
 # SPDX-License-Identifier: MulanPSL-2.0
 
+
 Name:           cloud-hypervisor
 Version:        52.0.0
 Release:        %autorelease
@@ -153,9 +154,9 @@ BuildRequires:  crate(mintex-0.1) >= 0.1.4
 BuildRequires:  crate(mshv-bindings-0.6) >= 0.6.9
 BuildRequires:  crate(mshv-ioctls-0.6) >= 0.6.9
 BuildRequires:  crate(no-std-net-0.6) >= 0.6.0
+BuildRequires:  crate(num-traits-0.2) >= 0.2.19
 BuildRequires:  crate(num-enum-0.7) >= 0.7.6
 BuildRequires:  crate(num-enum-derive-0.7) >= 0.7.6
-BuildRequires:  crate(num-traits-0.2) >= 0.2.19
 BuildRequires:  crate(object-0.37) >= 0.37.3
 BuildRequires:  crate(once-cell-1) >= 1.21.4
 BuildRequires:  crate(once-cell-polyfill-1) >= 1.70.2
@@ -192,11 +193,11 @@ BuildRequires:  crate(quick-error-1) >= 1.2.3
 BuildRequires:  crate(quote-1) >= 1.0.45
 BuildRequires:  crate(r-efi-5) >= 5.3.0
 BuildRequires:  crate(r-efi-6) >= 6.0.0
-BuildRequires:  crate(rand-0.10) >= 0.10.1
 BuildRequires:  crate(rand-0.9) >= 0.9.4
+BuildRequires:  crate(rand-0.10) >= 0.10.1
 BuildRequires:  crate(rand-chacha-0.9) >= 0.9.0
-BuildRequires:  crate(rand-core-0.10) >= 0.10.1
 BuildRequires:  crate(rand-core-0.9) >= 0.9.5
+BuildRequires:  crate(rand-core-0.10) >= 0.10.1
 BuildRequires:  crate(rand-xorshift-0.4) >= 0.4.0
 BuildRequires:  crate(range-map-vec-0.2) >= 0.2.0
 BuildRequires:  crate(redox-syscall-0.5) >= 0.5.18

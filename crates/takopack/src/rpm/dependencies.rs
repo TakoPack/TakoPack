@@ -1,8 +1,75 @@
 //! RPM capability formatting shared by registry/binary spec renderers.
 
+use crate::rpm::common::fixme;
 use crate::rpm::version::calculate_compat_version;
 use semver::Version;
-use takopack_rust::cargo::{Dependency, DependencyKind};
+use takopack_core::{Dependency, DependencyKind, DependencySource};
+use takopack_rust::cargo::Resolution;
+
+/// One rendered line in the BuildRequires block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum RequirementLine {
+    BuildRequires(String),
+    Comment(String),
+}
+
+/// BuildRequires and vendor comments derived from a resolved dependency graph.
+#[derive(Debug, Default)]
+pub(crate) struct BuildRequirements {
+    lines: Vec<RequirementLine>,
+}
+
+impl BuildRequirements {
+    pub(crate) fn from_resolution(resolution: &Resolution) -> Self {
+        let mut lines = Vec::new();
+
+        for dependency in &resolution.unsupported {
+            let message = match &dependency.source {
+                DependencySource::Git => format!(
+                    "dependency {:?} comes from git; vendor it and add the required BuildRequires.",
+                    dependency.name
+                ),
+                DependencySource::Registry { url } => format!(
+                    "dependency {:?} uses non-crates.io registry {url}; vendor it and add the required BuildRequires.",
+                    dependency.name
+                ),
+                DependencySource::PyPI => format!(
+                    "dependency {:?} comes from PyPI; add the required BuildRequires.",
+                    dependency.name
+                ),
+                _ => format!(
+                    "dependency {:?} has an unsupported source; vendor it and add the required BuildRequires.",
+                    dependency.name
+                ),
+            };
+            lines.push(RequirementLine::Comment(fixme(message)));
+        }
+        if let Some(note) = &resolution.note {
+            lines.push(RequirementLine::Comment(fixme(note)));
+        }
+
+        for dependency in &resolution.dependencies {
+            if dependency.source != DependencySource::CratesIo {
+                continue;
+            }
+            let capability = format!(
+                "crate({}-{})",
+                normalize_name(&dependency.name),
+                calculate_compat_version(&dependency.version)
+            );
+            lines.push(RequirementLine::BuildRequires(format!(
+                "{capability} >= {}",
+                dependency.version
+            )));
+        }
+
+        Self { lines }
+    }
+
+    pub(crate) fn lines(&self) -> &[RequirementLine] {
+        &self.lines
+    }
+}
 
 pub(crate) fn normalize_name(name: &str) -> String {
     name.replace('_', "-").to_lowercase()
