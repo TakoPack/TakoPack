@@ -1,20 +1,13 @@
 //! Registry-style Rust RPM spec rendering.
 
 use std::collections::BTreeSet;
-use std::fmt::Write as _;
 
 use crate::rpm::version::calculate_compat_version;
-use semver::Version;
-use takopack_rust::cargo::{Dependency, DependencySource, Feature, Output, Package};
+use takopack_core::{Dependency, DependencySource, Feature, Output, Package};
 
+use super::common::{SPDX_HEADER, fixme, package_summary, rpm_version};
 use super::dependencies::{dependency_capabilities, normalize_feature_name, normalize_name};
-
-const SPDX_HEADER: &str = "\
-# SPDX-FileCopyrightText: (C) 2026 Institute of Software, Chinese Academy of Sciences (ISCAS)
-# SPDX-FileCopyrightText: (C) 2026 openRuyi Project Contributors
-#
-# SPDX-License-Identifier: MulanPSL-2.0
-";
+use super::writer::SpecWriter;
 
 const BASE_REQUIRES: &str = "Requires:       crate(%{pkgname}) = %{version}";
 const BASE_PROVIDES: &str = "Provides:       crate(%{pkgname}) = %{version}";
@@ -63,41 +56,39 @@ fn render_spec(output: &Output, package: &Package) -> String {
     let description = format!("Source code for takopackized Rust crate \"{crate_name}\"");
     let feature_summary = package_summary(package);
 
-    let mut spec = String::new();
-    spec.push_str(SPDX_HEADER);
-    writeln!(spec).unwrap();
-    writeln!(spec, "%global crate_name {crate_name}").unwrap();
-    writeln!(spec, "%global full_version {full_version}").unwrap();
-    writeln!(spec, "%global pkgname {pkgname}").unwrap();
-    writeln!(spec).unwrap();
-    writeln!(spec, "Name:           {rpm_name}").unwrap();
-    writeln!(spec, "Version:        {rpm_version}").unwrap();
-    writeln!(spec, "Release:        %autorelease").unwrap();
-    writeln!(spec, "Summary:        {summary}").unwrap();
-    writeln!(spec, "License:        {license}").unwrap();
-    writeln!(spec, "URL:            {url}").unwrap();
-    writeln!(
-        spec,
+    let mut spec = SpecWriter::new();
+    spec.line(SPDX_HEADER);
+    spec.blank();
+    spec.line(format!("%global crate_name {crate_name}"));
+    spec.line(format!("%global full_version {full_version}"));
+    spec.line(format!("%global pkgname {pkgname}"));
+    spec.blank();
+    spec.field("Name:", &rpm_name);
+    spec.field("Version:", rpm_version);
+    spec.field("Release:", "%autorelease");
+    spec.field("Summary:", &summary);
+    spec.field("License:", &license);
+    spec.field("URL:", &url);
+    spec.line(format!(
         "#!RemoteAsset:  sha256:{}",
         output.source.checksum.as_deref().unwrap_or("FIXME")
-    )
-    .unwrap();
-    writeln!(spec, "{}", source_line(output)).unwrap();
-    writeln!(spec, "BuildArch:      noarch").unwrap();
-    writeln!(spec, "BuildSystem:    rustcrates").unwrap();
-    writeln!(spec).unwrap();
-    writeln!(spec, "BuildRequires:  rust-rpm-macros").unwrap();
-    writeln!(spec).unwrap();
+    ));
+    spec.line(source_line(output));
+    spec.field("BuildArch:", "noarch");
+    spec.field("BuildSystem:", "rustcrates");
+    spec.blank();
+    spec.field("BuildRequires:", "rust-rpm-macros");
+    spec.blank();
 
     for dependency in &package.base.dependencies {
         for line in requirement_lines(dependency) {
-            writeln!(spec, "{line}").unwrap();
+            spec.line(line);
         }
     }
-    writeln!(spec, "{BASE_PROVIDES}").unwrap();
-    writeln!(spec).unwrap();
-    writeln!(spec, "%description").unwrap();
-    writeln!(spec, "{description}").unwrap();
+    spec.line(BASE_PROVIDES);
+    spec.blank();
+    spec.line("%description");
+    spec.line(&description);
 
     for feature in merge_features(&package.base.features) {
         let target = feature.name;
@@ -106,30 +97,27 @@ fn render_spec(output: &Output, package: &Package) -> String {
         aliases.sort_by_key(|alias| normalize_feature_name(alias));
         aliases.dedup();
 
-        writeln!(spec).unwrap();
-        writeln!(spec, "%package     -n %{{name}}+{target_normalized}").unwrap();
+        spec.blank();
+        spec.line(format!("%package     -n %{{name}}+{target_normalized}"));
         let more = if aliases.is_empty() {
             String::new()
         } else {
             format!(" and {} more", aliases.len())
         };
-        writeln!(
-            spec,
-            "Summary:        {feature_summary} - feature \"{target}\"{more}"
-        )
-        .unwrap();
-        writeln!(spec, "{BASE_REQUIRES}").unwrap();
+        spec.field(
+            "Summary:",
+            format!("{feature_summary} - feature \"{target}\"{more}"),
+        );
+        spec.line(BASE_REQUIRES);
         for required in &feature.requires {
             let required = normalize_feature_name(required);
-            writeln!(
-                spec,
+            spec.line(format!(
                 "Requires:       crate(%{{pkgname}}/{required}) = %{{version}}"
-            )
-            .unwrap();
+            ));
         }
         for dependency in feature.dependencies {
             for line in requirement_lines(dependency) {
-                writeln!(spec, "{line}").unwrap();
+                spec.line(line);
             }
         }
         let provides: BTreeSet<String> = feature
@@ -138,37 +126,31 @@ fn render_spec(output: &Output, package: &Package) -> String {
             .map(|feature| normalize_feature_name(feature))
             .collect();
         for provide in provides {
-            writeln!(
-                spec,
+            spec.line(format!(
                 "Provides:       crate(%{{pkgname}}/{provide}) = %{{version}}"
-            )
-            .unwrap();
+            ));
         }
-        writeln!(spec).unwrap();
-        writeln!(spec, "%description -n %{{name}}+{target_normalized}").unwrap();
-        writeln!(
-            spec,
+        spec.blank();
+        spec.line(format!("%description -n %{{name}}+{target_normalized}"));
+        spec.line(format!(
             "This metapackage enables feature \"{target}\" for the Rust {crate_name} crate, by pulling in any additional dependencies needed by that feature."
-        )
-        .unwrap();
+        ));
         if !aliases.is_empty() {
-            writeln!(spec).unwrap();
-            writeln!(
-                spec,
+            spec.blank();
+            spec.line(format!(
                 "Additionally, this package also provides {}.",
                 alias_sentence(&aliases)
-            )
-            .unwrap();
+            ));
         }
     }
 
-    writeln!(spec).unwrap();
-    writeln!(spec, "{FILES_SECTION}").unwrap();
-    writeln!(spec).unwrap();
-    writeln!(spec, "%changelog").unwrap();
-    writeln!(spec, "%autochangelog").unwrap();
+    spec.blank();
+    spec.line(FILES_SECTION);
+    spec.blank();
+    spec.line("%changelog");
+    spec.line("%autochangelog");
 
-    spec
+    spec.finish()
 }
 
 /// Format the archive source line for the spec.
@@ -177,53 +159,6 @@ pub(crate) fn source_line(output: &Output) -> String {
         "Source:         {}",
         output.source.url.as_deref().unwrap_or("FIXME")
     )
-}
-
-/// Derive the feature-subpackage summary prefix from the package description.
-///
-/// The RPM header keeps the generic `Rust crate "<name>"` summary; feature
-/// subpackages use the upstream one-line description, matching the old
-/// TakoPack spec output.
-pub(crate) fn package_summary(package: &Package) -> String {
-    let Some(description) = package.base.description.description.as_deref().or(package
-        .base
-        .description
-        .summary
-        .as_deref())
-    else {
-        return format!("Rust crate \"{}\"", package.base.identity.name);
-    };
-
-    let mut text = description
-        .replace("\n\n", "\r")
-        .replace('\n', " ")
-        .replace('\r', "\n")
-        .trim()
-        .to_owned();
-    for article in ["a ", "an ", "the "] {
-        if text
-            .get(..article.len())
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case(article))
-        {
-            text = text[article.len()..].to_owned();
-            break;
-        }
-    }
-
-    let end = text.find('\n').into_iter().chain(text.find(". ")).min();
-    if let Some(end) = end {
-        text.truncate(end);
-    }
-    let summary = text.trim_end_matches('.').trim();
-    if summary.is_empty() {
-        return format!("Rust crate \"{}\"", package.base.identity.name);
-    }
-
-    let mut chars = summary.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().chain(chars).collect(),
-        None => format!("Rust crate \"{}\"", package.base.identity.name),
-    }
 }
 
 fn requirement_lines(dependency: &Dependency) -> Vec<String> {
@@ -264,19 +199,6 @@ fn requirement_lines(dependency: &Dependency) -> Vec<String> {
         .into_iter()
         .map(|capability| format!("Requires:       crate({capability}){version}"))
         .collect()
-}
-
-fn fixme(message: impl AsRef<str>) -> String {
-    format!("# FIXME: {}", message.as_ref().replace('\n', " "))
-}
-
-pub(crate) fn rpm_version(version: &Version) -> String {
-    let mut result = format!("{}.{}.{}", version.major, version.minor, version.patch);
-    if !version.pre.is_empty() {
-        result.push('-');
-        result.push_str(version.pre.as_str());
-    }
-    result
 }
 
 fn alias_sentence(aliases: &[&str]) -> String {
@@ -365,8 +287,8 @@ fn merge_features(features: &[Feature]) -> Vec<FeatureSpec<'_>> {
 mod tests {
     use std::path::PathBuf;
 
-    use semver::VersionReq;
-    use takopack_rust::cargo::{
+    use semver::{Version, VersionReq};
+    use takopack_core::{
         Dependency, DependencyKind, DependencySource, Ecosystem, Feature, Output, Package,
         PackageBase, PackageDescription, PackageIdentity, PackageVersion, RustPackage,
         SourceArtifact, Target, TargetKind, VersionRequirement,

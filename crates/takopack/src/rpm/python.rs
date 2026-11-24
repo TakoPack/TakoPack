@@ -4,7 +4,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use takopack_rust::cargo::{Ecosystem, Output};
+use takopack_core::{Ecosystem, Output};
+
+use super::writer::SpecWriter;
 
 /// Render the Python RPM spec for a canonical output.
 pub(crate) fn render(output: &Output) -> Result<String> {
@@ -27,7 +29,7 @@ pub(crate) fn render(output: &Output) -> Result<String> {
     let filename = output.source.filename.as_deref().unwrap_or_default();
     let sha256 = output.source.checksum.as_deref().unwrap_or("FIXME");
 
-    let mut out = String::new();
+    let mut spec = SpecWriter::new();
     let needs_pypi_name_global = pypi_name.to_lowercase() != *srcname;
     let source_ext = if let Some(ext) = filename.strip_prefix(&format!("{}-{}", pypi_name, version))
     {
@@ -51,43 +53,49 @@ pub(crate) fn render(output: &Output) -> Result<String> {
         source_ext
     );
 
-    out.push_str(&format!("%global srcname {}\n", srcname));
+    spec.line(format!("%global srcname {srcname}"));
     if needs_pypi_name_global {
-        out.push_str(&format!("%global pypi_name {}\n", pypi_name));
+        spec.line(format!("%global pypi_name {pypi_name}"));
     }
-    out.push('\n');
+    spec.blank();
 
-    out.push_str("Name:           python-%{srcname}\n");
-    out.push_str(&format!("Version:        {}\n", version));
-    out.push_str("Release:        %autorelease\n");
-    out.push_str(&format!("Summary:        {}\n", summary));
-    out.push_str(&format!("License:        {}\n", license));
-    out.push_str(&format!("URL:            {}\n", url));
+    spec.field("Name:", "python-%{srcname}");
+    spec.field("Version:", version);
+    spec.field("Release:", "%autorelease");
+    spec.field("Summary:", summary);
+    spec.field("License:", license);
+    spec.field("URL:", url);
     if !vcs.is_empty() {
-        out.push_str(&format!("VCS:            {}\n", vcs));
+        spec.field("VCS:", vcs);
     }
-    out.push_str(&format!("#!RemoteAsset:  sha256:{}\n", sha256));
-    out.push_str(&format!("Source0:        {}\n", source0));
-    out.push_str("BuildArch:      noarch\n");
-    out.push_str("BuildSystem:    pyproject\n\n");
+    spec.line(format!("#!RemoteAsset:  sha256:{sha256}"));
+    spec.field("Source0:", source0);
+    spec.field("BuildArch:", "noarch");
+    spec.field("BuildSystem:", "pyproject");
+    spec.blank();
     if needs_pypi_name_global {
-        out.push_str("BuildOption(install):  -l %{pypi_name}\n\n");
+        spec.line("BuildOption(install):  -l %{pypi_name}");
     } else {
-        out.push_str("BuildOption(install):  -l %{srcname}\n\n");
+        spec.line("BuildOption(install):  -l %{srcname}");
     }
-    out.push_str("BuildRequires:  pyproject-rpm-macros\n");
-    out.push_str("BuildRequires:  pkgconfig(python3)\n\n");
-    out.push_str("Provides:       python3-%{srcname} = %{version}-%{release}\n");
-    out.push_str("%python_provide python3-%{srcname}\n\n");
-    out.push_str("%description\n");
-    out.push_str(long_description);
-    out.push_str("\n\n");
-    out.push_str("%generate_buildrequires\n");
-    out.push_str("%pyproject_buildrequires\n\n");
-    out.push_str("%files -f %{pyproject_files}\n\n");
-    out.push_str("%changelog\n");
-    out.push_str("%autochangelog\n");
-    Ok(out)
+    spec.blank();
+    spec.field("BuildRequires:", "pyproject-rpm-macros");
+    spec.field("BuildRequires:", "pkgconfig(python3)");
+    spec.blank();
+    spec.field("Provides:", "python3-%{srcname} = %{version}-%{release}");
+    spec.line("%python_provide python3-%{srcname}");
+    spec.blank();
+    spec.line("%description");
+    spec.line(long_description);
+    spec.blank();
+    spec.line("%generate_buildrequires");
+    spec.line("%pyproject_buildrequires");
+    spec.blank();
+    spec.line("%files -f %{pyproject_files}");
+    spec.blank();
+    spec.line("%changelog");
+    spec.line("%autochangelog");
+    Ok(spec.finish())
 }
 
 /// Render and write the Python spec below `package_dir`.
@@ -109,7 +117,7 @@ pub(crate) fn write(output: &Output, package_dir: &Path) -> Result<PathBuf> {
 mod tests {
     use std::path::PathBuf;
 
-    use takopack_rust::cargo::{
+    use takopack_core::{
         Ecosystem, Output, Package, PackageBase, PackageDescription, PackageIdentity,
         PackageVersion, PythonPackage, SourceArtifact,
     };

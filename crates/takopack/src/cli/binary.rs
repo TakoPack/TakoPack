@@ -1,17 +1,15 @@
 //! CLI entry point for binary/workspace Rust specs.
 
-use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-use crate::rpm::version::calculate_compat_version;
 use anyhow::{Result, anyhow, bail};
-use takopack_core::Resolution;
+use takopack_core::{Output, Package, TargetKind};
+use takopack_rust::cargo::Process;
 use takopack_rust::cargo::source::{CargoSource, FromLocalArchive, remote::FromRemoteBuilder};
-use takopack_rust::cargo::{DependencySource, Output, Package, Process, TargetKind};
 use tempfile::TempDir;
 
-use crate::rpm::binary::{BuildRequirements, render};
-use crate::rpm::dependencies::normalize_name;
+use crate::rpm::binary::render;
+use crate::rpm::dependencies::BuildRequirements;
 
 /// Load a workspace archive and print a binary RPM spec skeleton.
 pub fn run(
@@ -48,7 +46,7 @@ where
     let resolution = process.resolve()?.clone();
     let output = process.output()?;
     let main = select_main(output, package)?;
-    let requirements = build_requirements(&resolution);
+    let requirements = BuildRequirements::from_resolution(&resolution);
 
     print!("{}", render(output, main, &requirements)?);
     Ok(())
@@ -85,65 +83,14 @@ fn package_has_bin(package: &Package) -> bool {
         .any(|target| target.kind == TargetKind::Binary)
 }
 
-fn build_requirements(resolution: &Resolution) -> BuildRequirements {
-    let mut requires = BTreeSet::new();
-    let mut comments = BTreeSet::new();
-
-    for dependency in &resolution.dependencies {
-        if dependency.source != DependencySource::CratesIo {
-            continue;
-        }
-        let capability = format!(
-            "crate({}-{})",
-            normalize_name(&dependency.name),
-            calculate_compat_version(&dependency.version)
-        );
-        requires.insert(format!("{capability} >= {}", dependency.version));
-    }
-
-    for dependency in &resolution.unsupported {
-        let message = match &dependency.source {
-            DependencySource::Git => format!(
-                "dependency {:?} comes from git; vendor it and add the required BuildRequires.",
-                dependency.name
-            ),
-            DependencySource::Registry { url } => format!(
-                "dependency {:?} uses non-crates.io registry {url}; vendor it and add the required BuildRequires.",
-                dependency.name
-            ),
-            DependencySource::PyPI => format!(
-                "dependency {:?} comes from PyPI; add the required BuildRequires.",
-                dependency.name
-            ),
-            _ => format!(
-                "dependency {:?} has an unsupported source; vendor it and add the required BuildRequires.",
-                dependency.name
-            ),
-        };
-        comments.insert(fixme(message));
-    }
-    if let Some(note) = &resolution.note {
-        comments.insert(fixme(note));
-    }
-
-    BuildRequirements {
-        requires: requires.into_iter().collect(),
-        comments: comments.into_iter().collect(),
-    }
-}
-
-fn fixme(message: impl AsRef<str>) -> String {
-    format!("# FIXME: {}", message.as_ref().replace('\n', " "))
-}
-
 #[cfg(test)]
 mod tests {
     use semver::Version;
-    use takopack_core::{ResolvedDependency, UnsupportedDependency};
-    use takopack_rust::cargo::{
-        Ecosystem, PackageBase, PackageDescription, PackageIdentity, PackageVersion, RustPackage,
-        SourceArtifact, Target,
+    use takopack_core::{
+        DependencySource, Ecosystem, PackageBase, PackageDescription, PackageIdentity,
+        PackageVersion, RustPackage, SourceArtifact, Target,
     };
+    use takopack_rust::cargo::{Resolution, ResolvedDependency, UnsupportedDependency};
 
     use super::*;
 
@@ -212,7 +159,7 @@ mod tests {
     #[test]
     fn renders_binary_spec_sections() {
         let output = output();
-        let requirements = build_requirements(&resolution());
+        let requirements = BuildRequirements::from_resolution(&resolution());
         let spec = render(&output, &output.packages[0], &requirements).unwrap();
 
         assert!(spec.contains("Name:           yazi"));
@@ -237,29 +184,22 @@ mod tests {
             url: "https://example.com/index".to_owned(),
         };
         resolution.note = Some("partial resolution".to_owned());
-        let requirements = build_requirements(&resolution);
+        let requirements = BuildRequirements::from_resolution(&resolution);
 
-        assert!(
-            requirements
-                .comments
-                .iter()
-                .any(|line| line.contains("non-crates.io registry"))
-        );
-        assert!(
-            requirements
-                .comments
-                .iter()
-                .any(|line| line.contains("partial resolution"))
-        );
+        assert!(requirements.lines().iter().any(|line| {
+            matches!(line, crate::rpm::dependencies::RequirementLine::Comment(text) if text.contains("non-crates.io registry"))
+        }));
+        assert!(requirements.lines().iter().any(|line| {
+            matches!(line, crate::rpm::dependencies::RequirementLine::Comment(text) if text.contains("partial resolution"))
+        }));
     }
 
     #[test]
     fn fallback_wraps_crates_io_capabilities() {
-        let requirements = build_requirements(&resolution());
-        assert_eq!(
-            requirements.requires,
-            vec!["crate(serde-core-1) >= 1.0.229".to_owned()]
-        );
+        let requirements = BuildRequirements::from_resolution(&resolution());
+        assert!(requirements.lines().iter().any(|line| {
+            matches!(line, crate::rpm::dependencies::RequirementLine::BuildRequires(text) if text == "crate(serde-core-1) >= 1.0.229")
+        }));
     }
 
     #[test]
