@@ -24,20 +24,28 @@ pub struct Cli {
 
 #[derive(Debug, Clone, Subcommand)]
 pub enum Opt {
-    /// Python package operations
+    /// Rust/Cargo operations
     #[command(subcommand)]
-    Py(PythonSubcommands),
-    /// Render RPM specs for a Rust crate or workspace to stdout
+    Rust(RustCommands),
+    /// Python/PyPI operations
+    #[command(alias = "py", subcommand)]
+    Python(PythonCommands),
+}
+
+/// Rust/Cargo operations.
+#[derive(Debug, Clone, Subcommand)]
+pub enum RustCommands {
+    /// Render registry-style RPM specs to stdout
     Spec {
         #[command(subcommand)]
         source: SourceCommand,
     },
-    /// Print the curated Output for a Rust crate or workspace
+    /// Print the curated canonical Output
     Output {
         #[command(subcommand)]
         source: SourceCommand,
     },
-    /// Render a binary RPM spec for a workspace archive
+    /// Render a binary/workspace RPM spec skeleton
     Binary {
         /// Remote archive URL.
         #[arg(long, value_name = "URL", conflicts_with = "path")]
@@ -54,12 +62,12 @@ pub enum Opt {
     },
 }
 
-/// Python package operations.
+/// Python/PyPI operations.
 #[derive(Debug, Clone, Subcommand)]
-pub enum PythonSubcommands {
-    /// Package a Python package from PyPI and generate an RPM spec file.
-    #[command(alias = "pkg")]
-    Package {
+pub enum PythonCommands {
+    /// Generate a Python RPM spec and write it to disk
+    #[command(alias = "package", alias = "pkg")]
+    Spec {
         /// PyPI package name.
         #[arg(value_name = "NAME")]
         name: String,
@@ -69,5 +77,14 @@ pub enum PythonSubcommands {
         /// Output directory for the generated spec.
         #[arg(short, long, value_name = "DIR")]
         output: Option<PathBuf>,
+    },
+    /// Fetch a PyPI package and print the canonical Output
+    Output {
+        /// PyPI package name.
+        #[arg(value_name = "NAME")]
+        name: String,
+        /// Package version (optional, latest if omitted).
+        #[arg(value_name = "VERSION")]
+        version: Option<String>,
     },
 }

@@ -1,15 +1,10 @@
+use anyhow::Result;
 use clap::Parser;
 use nu_ansi_term::Color::Red;
-
-use anyhow::Result;
-use takopack_python::pypi::PypiFetcher;
-use takopack_rust::cargo::source::{
-    FromLocalArchive, crates_io::FromCratesIoBuilder, remote::FromRemoteBuilder,
-};
-
 use std::path::Path;
+use takopack_python::pypi::PypiFetcher;
 
-use super::options::{Cli, Opt, PythonSubcommands};
+use super::options::{Cli, Opt, PythonCommands, RustCommands};
 use super::source::SourceCommand;
 use super::{binary, output, spec};
 
@@ -18,7 +13,7 @@ pub fn run() {
     match real_main() {
         Ok(code) => std::process::exit(code),
         Err(e) => {
-            eprintln!("{}", Red.bold().paint(format!("takopack failed: {:?}", e)));
+            eprintln!("{}", Red.bold().paint(format!("takopack failed: {e:#}")));
             std::process::exit(1);
         }
     }
@@ -26,90 +21,64 @@ pub fn run() {
 
 fn real_main() -> Result<i32> {
     let m = Cli::parse();
-    use Opt::*;
     match m.command {
-        Spec { source } => {
-            run_spec(source)?;
-            Ok(0)
-        }
-        Output { source } => {
-            run_output(source)?;
-            Ok(0)
-        }
-        Binary {
+        Opt::Rust(command) => run_rust(command),
+        Opt::Python(command) => run_python(command),
+    }
+}
+
+fn run_rust(command: RustCommands) -> Result<i32> {
+    match command {
+        RustCommands::Spec { source } => run_spec(source)?,
+        RustCommands::Output { source } => run_output(source)?,
+        RustCommands::Binary {
             url,
             path,
             checksum,
             package,
-        } => {
-            binary::run(url, path, checksum, package)?;
-            Ok(0)
-        }
-        Py(py_opt) => match py_opt {
-            PythonSubcommands::Package {
-                name,
-                version,
-                output: output_dir,
-            } => {
-                let package = PypiFetcher::new(&name, version.as_deref())
-                    .fetch()
-                    .map_err(|error| anyhow::anyhow!("{error:?}"))?;
-                let output = package.output()?;
-                let directory = output_dir.as_deref().unwrap_or(Path::new("."));
-                let path = crate::rpm::python::write(&output, directory)?;
-
-                println!("Generated spec file: {}", path.display());
-                Ok(0)
-            }
-        },
+        } => binary::run(url, path, checksum, package)?,
     }
+    Ok(0)
+}
+
+fn run_python(command: PythonCommands) -> Result<i32> {
+    match command {
+        PythonCommands::Spec {
+            name,
+            version,
+            output: output_dir,
+        } => {
+            let package = fetch_package(&name, version.as_deref())?;
+            let output = package.output()?;
+            let directory = output_dir.as_deref().unwrap_or(Path::new("."));
+            let path = crate::rpm::python::write(&output, directory)?;
+            println!("Generated spec file: {}", path.display());
+        }
+        PythonCommands::Output { name, version } => {
+            let package = fetch_package(&name, version.as_deref())?;
+            let output = package.output()?;
+            output::print_output(&output);
+        }
+    }
+    Ok(0)
+}
+
+fn fetch_package<'a>(
+    name: &'a str,
+    version: Option<&'a str>,
+) -> Result<takopack_python::pypi::Pypi<'a>> {
+    PypiFetcher::new(name, version)
+        .fetch()
+        .map_err(|error| anyhow::anyhow!("{error:?}"))
 }
 
 fn run_spec(source: SourceCommand) -> Result<()> {
-    match source {
-        SourceCommand::CratesIo { name, version } => {
-            let mut builder = FromCratesIoBuilder::new(name);
-            if let Some(version) = version {
-                builder.version(version);
-            }
-            spec::run(builder.resolve()?)?;
-        }
-        SourceCommand::Remote { url, checksum } => {
-            let mut builder = FromRemoteBuilder::new(url);
-            if let Some(checksum) = checksum {
-                builder = builder.checksum(checksum);
-            }
-            spec::run(builder.build())?;
-        }
-        SourceCommand::Local { path } => {
-            spec::run(FromLocalArchive::new(path))?;
-        }
-    }
-
+    spec::run(source.into_source()?)?;
     Ok(())
 }
 
 fn run_output(source: SourceCommand) -> Result<()> {
-    match source {
-        SourceCommand::CratesIo { name, version } => {
-            let mut builder = FromCratesIoBuilder::new(name);
-            if let Some(version) = version {
-                builder.version(version);
-            }
-            output::run(builder.resolve()?)?;
-        }
-        SourceCommand::Remote { url, checksum } => {
-            let mut builder = FromRemoteBuilder::new(url);
-            if let Some(checksum) = checksum {
-                builder = builder.checksum(checksum);
-            }
-            output::run(builder.build())?;
-        }
-        SourceCommand::Local { path } => {
-            output::run(FromLocalArchive::new(path))?;
-        }
-    }
-
+    output::run(source.into_source()?)?;
     Ok(())
 }
 
