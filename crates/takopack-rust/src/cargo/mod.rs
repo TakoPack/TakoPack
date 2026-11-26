@@ -8,14 +8,15 @@
 //! graph (`Resolution`) used by binary/workspace packaging. It is enabled by
 //! `full`, the default feature set.
 
-pub mod cargo_dir;
+mod cargo_dir;
 pub(crate) mod metadata;
-pub mod output;
+mod output;
 pub mod process;
 #[cfg(feature = "resolution")]
 mod resolution;
 pub mod source;
 
+pub use cargo_dir::Error as CargoDirError;
 pub use metadata::Error as MetadataError;
 pub use process::Process;
 #[cfg(feature = "resolution")]

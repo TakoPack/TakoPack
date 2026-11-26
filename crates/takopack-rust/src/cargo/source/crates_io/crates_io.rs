@@ -12,7 +12,7 @@ pub struct FromCratesIo {
 }
 
 impl FromCratesIo {
-    pub fn new(info: CrateInfo) -> Self {
+    pub(crate) fn new(info: CrateInfo) -> Self {
         Self { info }
     }
 }

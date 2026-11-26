@@ -12,16 +12,6 @@ pub fn fetch_binary(path: &Path, url: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn fetch_json<T>(url: &str) -> Result<T>
-where
-    T: serde::de::DeserializeOwned,
-{
-    let reader = ureq::get(&url).call()?.into_reader();
-    let result = serde_json::from_reader(reader)?;
-
-    Ok(result)
-}
-
 pub fn fetch_jsonl<T>(url: &str) -> Result<Vec<T>>
 where
     T: serde::de::DeserializeOwned,

@@ -1057,7 +1057,6 @@ mod tests {
             name: "Demo.Dist",
             version: "1.0.0".to_owned(),
             info: PypiInfo {
-                author: None,
                 license: None,
                 summary: "A demo".to_owned(),
                 version: "1.0.0".to_owned(),

@@ -11,7 +11,7 @@ use std::{
 };
 
 use crate::cargo::{
-    MetadataError,
+    CargoDirError, MetadataError,
     cargo_dir::CargoDir,
     metadata, output,
     source::{Archive, CargoSource},
@@ -116,7 +116,7 @@ pub enum Error {
     /// The source archive could not be extracted.
     Archive(Box<dyn std::error::Error + Send + Sync + 'static>),
     /// `cargo metadata` could not be obtained.
-    CargoDir(crate::cargo::cargo_dir::Error),
+    CargoDir(CargoDirError),
     /// Cargo metadata could not be parsed.
     Metadata(MetadataError),
     /// The full dependency graph could not be resolved.
@@ -175,8 +175,8 @@ impl From<std::io::Error> for Error {
     }
 }
 
-impl From<crate::cargo::cargo_dir::Error> for Error {
-    fn from(error: crate::cargo::cargo_dir::Error) -> Self {
+impl From<CargoDirError> for Error {
+    fn from(error: CargoDirError) -> Self {
         Self::CargoDir(error)
     }
 }

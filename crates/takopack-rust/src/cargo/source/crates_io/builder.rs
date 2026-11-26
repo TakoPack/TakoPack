@@ -119,11 +119,11 @@ fn sprase_index_url(name: &str) -> String {
 }
 
 #[derive(Debug, serde::Deserialize, Clone)]
-pub struct CrateInfo {
-    pub name: String,
-    pub vers: String,
-    pub cksum: String,
-    pub yanked: bool,
+pub(crate) struct CrateInfo {
+    pub(crate) name: String,
+    pub(crate) vers: String,
+    pub(crate) cksum: String,
+    pub(crate) yanked: bool,
 }
 
 #[cfg(test)]
