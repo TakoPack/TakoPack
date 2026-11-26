@@ -1,8 +1,5 @@
 //! Python/PyPI RPM spec rendering.
 
-use std::fs;
-use std::path::{Path, PathBuf};
-
 use anyhow::{Context, Result};
 use takopack_core::{Ecosystem, Output};
 
@@ -96,21 +93,6 @@ pub(crate) fn render(output: &Output) -> Result<String> {
     spec.line("%changelog");
     spec.line("%autochangelog");
     Ok(spec.finish())
-}
-
-/// Render and write the Python spec below `package_dir`.
-pub(crate) fn write(output: &Output, package_dir: &Path) -> Result<PathBuf> {
-    let package = output
-        .packages
-        .first()
-        .context("Python output has no package")?;
-    let srcname = &package.base.identity.name;
-    let path = package_dir.join(format!("python-{srcname}.spec"));
-    fs::create_dir_all(package_dir)
-        .with_context(|| format!("failed to create {}", package_dir.display()))?;
-    fs::write(&path, render(output)?)
-        .with_context(|| format!("failed to write {}", path.display()))?;
-    Ok(path)
 }
 
 #[cfg(test)]

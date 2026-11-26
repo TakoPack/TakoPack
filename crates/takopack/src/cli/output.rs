@@ -6,10 +6,9 @@ use std::io::{self, IsTerminal};
 use anyhow::Result;
 use nu_ansi_term::Color;
 use takopack_core::{Dependency, Ecosystem, Output, Package, TargetKind};
-use takopack_rust::cargo::Process;
 use takopack_rust::cargo::source::CargoSource;
-use tempfile::TempDir;
 
+use super::load::Loaded;
 use crate::rpm::dependencies::dependency_requirements;
 
 /// Load `source` and print the formatted canonical output.
@@ -17,11 +16,8 @@ pub(crate) fn run<S>(source: S) -> Result<()>
 where
     S: CargoSource,
 {
-    let tempdir = TempDir::with_prefix("takopack-output-")?;
-
-    let mut process = Process::from(source, tempdir.path());
-    process.load()?;
-    print_output(process.output()?);
+    let mut loaded = Loaded::new(source, "takopack-output-")?;
+    print_output(loaded.process().load()?);
     Ok(())
 }
 

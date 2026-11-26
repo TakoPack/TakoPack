@@ -4,10 +4,10 @@ use std::path::PathBuf;
 
 use anyhow::{Result, anyhow, bail};
 use takopack_core::{Output, Package, TargetKind};
-use takopack_rust::cargo::Process;
-use takopack_rust::cargo::source::{CargoSource, FromLocalArchive, remote::FromRemoteBuilder};
-use tempfile::TempDir;
+use takopack_rust::cargo::source::CargoSource;
 
+use super::load::Loaded;
+use super::source::SourceCommand;
 use crate::rpm::binary::render;
 use crate::rpm::dependencies::BuildRequirements;
 
@@ -18,33 +18,17 @@ pub fn run(
     checksum: Option<String>,
     package: Option<String>,
 ) -> Result<()> {
-    match (url, path) {
-        (Some(url), None) => {
-            let mut builder = FromRemoteBuilder::new(url);
-            if let Some(checksum) = checksum {
-                builder = builder.checksum(checksum);
-            }
-            run_source(builder.build(), package.as_deref())
-        }
-        (None, Some(path)) => {
-            if checksum.is_some() {
-                bail!("--checksum is only valid with --url");
-            }
-            run_source(FromLocalArchive::new(path), package.as_deref())
-        }
-        (Some(_), Some(_)) => bail!("--url and --path are mutually exclusive"),
-        (None, None) => bail!("one of --url or --path is required"),
-    }
+    let source = SourceCommand::from_binary_args(url, path, checksum)?;
+    run_source(source.into_source()?, package.as_deref())
 }
 
 fn run_source<S>(source: S, package: Option<&str>) -> Result<()>
 where
     S: CargoSource,
 {
-    let tempdir = TempDir::with_prefix("takopack-binary-")?;
-    let mut process = Process::from(source, tempdir.path());
-    let resolution = process.resolve()?.clone();
-    let output = process.output()?;
+    let mut loaded = Loaded::new(source, "takopack-binary-")?;
+    let resolution = loaded.process().resolve()?.clone();
+    let output = loaded.process().output()?;
     let main = select_main(output, package)?;
     let requirements = BuildRequirements::from_resolution(&resolution);
 
