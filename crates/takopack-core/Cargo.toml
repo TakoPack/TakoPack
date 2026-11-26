@@ -13,6 +13,6 @@ tar = { workspace = true, optional = true }
 ureq = { workspace = true, optional = true }
 
 [features]
-default = ["network", "tarball"]
+default = []
 network = ["dep:serde", "dep:serde_json", "dep:ureq"]
 tarball = ["dep:flate2", "dep:tar"]

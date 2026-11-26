@@ -2,14 +2,13 @@ use serde::Deserialize;
 use serde_json::Value;
 
 #[derive(Debug, Deserialize)]
-pub struct PypiPackage {
+pub(crate) struct PypiPackage {
     pub info: PypiInfo,
     pub releases: PypiReleases,
 }
 
 #[derive(Debug, Deserialize)]
-pub struct PypiInfo {
-    pub author: Option<String>,
+pub(crate) struct PypiInfo {
     pub license: Option<String>,
     pub summary: String,
     pub version: String,
@@ -22,10 +21,10 @@ pub struct PypiInfo {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct PypiReleases(Value);
+pub(crate) struct PypiReleases(Value);
 
 #[derive(Debug, Deserialize, Eq, PartialEq)]
-pub struct PypiReleaseFile {
+pub(crate) struct PypiReleaseFile {
     pub filename: String,
     pub packagetype: String,
     pub yanked: bool,
@@ -40,7 +39,10 @@ pub struct FileDigest {
 }
 
 impl PypiReleases {
-    pub fn get_files(&self, version: &str) -> Result<Vec<PypiReleaseFile>, PypiReleasesError> {
+    pub(crate) fn get_files(
+        &self,
+        version: &str,
+    ) -> Result<Vec<PypiReleaseFile>, PypiReleasesError> {
         let version_picked = self
             .0
             .get(version)

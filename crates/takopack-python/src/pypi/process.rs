@@ -14,7 +14,7 @@ use crate::pypi::package::PypiReleaseFile;
 use super::package::PypiPackage;
 
 /// Fetch a JSON from "https://pypi.org/pypi/{package_name}/json", and deserialize it.
-pub fn fetch_from_pypi(package_name: &str) -> Result<PypiPackage, FetchPypiError> {
+pub(crate) fn fetch_from_pypi(package_name: &str) -> Result<PypiPackage, FetchPypiError> {
     let url = format!("https://pypi.org/pypi/{}/json", package_name);
     let response = ureq::get(&url)
         .call()
@@ -59,7 +59,7 @@ impl std::error::Error for FetchPypiError {
     }
 }
 
-pub fn pick_release_file(files: Vec<PypiReleaseFile>) -> Option<PypiReleaseFile> {
+pub(crate) fn pick_release_file(files: Vec<PypiReleaseFile>) -> Option<PypiReleaseFile> {
     // Prefer .tar.gz over .tgz and, for equal formats, pick the latest upload.
     let mut files_filtered = files
         .into_iter()

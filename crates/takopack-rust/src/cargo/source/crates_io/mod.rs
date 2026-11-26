@@ -12,5 +12,5 @@ mod crates_io;
 mod error;
 
 pub use builder::FromCratesIoBuilder;
-
 pub use crates_io::FromCratesIo;
+pub use error::Error;

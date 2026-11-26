@@ -1,5 +1,5 @@
 mod output;
-pub mod package;
+mod package;
 mod process;
 
 use std::{
@@ -11,10 +11,10 @@ use package::PypiPackage;
 use takopack_core::tarball::extract_tar_gz;
 use tempfile::TempDir;
 
-use crate::pypi::{
-    package::{PypiInfo, PypiReleaseFile, PypiReleasesError},
-    process::{FetchPypiError, ReleaseFileDownloadError, VerifyError},
-};
+use crate::pypi::package::{PypiInfo, PypiReleaseFile};
+
+pub use package::PypiReleasesError;
+pub use process::{FetchPypiError, ReleaseFileDownloadError, VerifyError};
 
 pub struct PypiFetcher<'a> {
     name: &'a str,
@@ -154,9 +154,9 @@ pub struct Pypi<'a> {
 }
 
 #[derive(Debug)]
-pub struct TempResource {
-    pub root_dir: TempDir,
-    pub tarball_path: PathBuf,
+pub(crate) struct TempResource {
+    pub(crate) root_dir: TempDir,
+    pub(crate) tarball_path: PathBuf,
 }
 
 impl<'a> Pypi<'a> {
@@ -168,23 +168,23 @@ impl<'a> Pypi<'a> {
         &self.version
     }
 
-    pub fn info(&self) -> &PypiInfo {
+    pub(crate) fn info(&self) -> &PypiInfo {
         &self.info
     }
 
-    pub fn release_file(&self) -> &PypiReleaseFile {
+    pub(crate) fn release_file(&self) -> &PypiReleaseFile {
         &self.release_file
     }
 
-    pub fn temp_dir(&self) -> &std::path::Path {
+    pub(crate) fn temp_dir(&self) -> &std::path::Path {
         self.temp_resource.root_dir.path()
     }
 
-    pub fn src_archive(&self) -> &std::path::Path {
+    pub(crate) fn src_archive(&self) -> &std::path::Path {
         &self.temp_resource.tarball_path
     }
 
-    pub fn extract(&self) -> Result<PathBuf, Error> {
+    pub(crate) fn extract(&self) -> Result<PathBuf, Error> {
         fn detect_extract_root(extract_dir: &Path) -> Result<PathBuf, std::io::Error> {
             let entries = fs::read_dir(extract_dir)?;
             let mut dirs = Vec::new();
