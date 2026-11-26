@@ -3,12 +3,22 @@
 //! Sources are represented as an enum: crates.io needs a crate name/version,
 //! a remote archive needs a URL and optional checksum, and a local archive
 //! needs a filesystem path.
+//!
+//! `binary` still exposes `--url` / `--path`, but converts those flags into the
+//! same [`SourceCommand`] used by `spec` and `output` so there is only one
+//! concrete source adapter.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use anyhow::{Result, bail};
 use clap::Subcommand;
+use takopack_rust::cargo::source::{
+    CargoSource, Error as SourceError, FromLocalArchive, TarGzArchive,
+    crates_io::{Error as CratesIoError, FromCratesIo, FromCratesIoBuilder},
+    remote::{Error as RemoteError, FromRemote, FromRemoteBuilder},
+};
 
-/// Source to load for `spec` and `output`.
+/// Source to load for Rust commands.
 #[derive(Debug, Clone, Subcommand)]
 pub enum SourceCommand {
     /// Resolve a crate and version from crates.io.
@@ -40,13 +50,6 @@ pub enum SourceCommand {
     },
 }
 
-use anyhow::Result;
-use takopack_rust::cargo::source::{
-    CargoSource, FromLocalArchive, TarGzArchive,
-    crates_io::{FromCratesIo, FromCratesIoBuilder},
-    remote::{FromRemote, FromRemoteBuilder},
-};
-
 /// A concrete Rust source selected by [`SourceCommand`].
 #[derive(Debug)]
 pub(crate) enum RustSource {
@@ -55,19 +58,54 @@ pub(crate) enum RustSource {
     Local(FromLocalArchive),
 }
 
-/// Unified error for the CLI-selected Rust source.
+/// Failure from a CLI-selected Rust source.
 #[derive(Debug)]
-pub(crate) struct RustSourceError(Box<dyn std::error::Error + Send + Sync>);
+pub(crate) enum RustSourceError {
+    CratesIo(CratesIoError),
+    Remote(RemoteError),
+    Local(SourceError),
+}
 
 impl std::fmt::Display for RustSourceError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.0.fmt(formatter)
+        match self {
+            Self::CratesIo(error) => error.fmt(formatter),
+            Self::Remote(error) => error.fmt(formatter),
+            Self::Local(error) => error.fmt(formatter),
+        }
     }
 }
 
-impl std::error::Error for RustSourceError {}
+impl std::error::Error for RustSourceError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::CratesIo(error) => Some(error),
+            Self::Remote(error) => Some(error),
+            Self::Local(error) => Some(error),
+        }
+    }
+}
 
 impl SourceCommand {
+    /// Convert the `binary` command's `--url` / `--path` flags into a source.
+    pub(crate) fn from_binary_args(
+        url: Option<String>,
+        path: Option<PathBuf>,
+        checksum: Option<String>,
+    ) -> Result<Self> {
+        match (url, path) {
+            (Some(url), None) => Ok(Self::Remote { url, checksum }),
+            (None, Some(path)) => {
+                if checksum.is_some() {
+                    bail!("--checksum is only valid with --url");
+                }
+                Ok(Self::Local { path })
+            }
+            (Some(_), Some(_)) => bail!("--url and --path are mutually exclusive"),
+            (None, None) => bail!("one of --url or --path is required"),
+        }
+    }
+
     pub(crate) fn into_source(self) -> Result<RustSource> {
         match self {
             Self::CratesIo { name, version } => {
@@ -93,17 +131,66 @@ impl CargoSource for RustSource {
     type Error = RustSourceError;
     type Archive = TarGzArchive;
 
-    fn fetch(&self, destination: &std::path::Path) -> Result<Self::Archive, Self::Error> {
+    fn fetch(&self, destination: &Path) -> Result<Self::Archive, Self::Error> {
         match self {
-            Self::CratesIo(source) => source
-                .fetch(destination)
-                .map_err(|error| RustSourceError(Box::new(error))),
-            Self::Remote(source) => source
-                .fetch(destination)
-                .map_err(|error| RustSourceError(Box::new(error))),
-            Self::Local(source) => source
-                .fetch(destination)
-                .map_err(|error| RustSourceError(Box::new(error))),
+            Self::CratesIo(source) => source.fetch(destination).map_err(RustSourceError::CratesIo),
+            Self::Remote(source) => source.fetch(destination).map_err(RustSourceError::Remote),
+            Self::Local(source) => source.fetch(destination).map_err(RustSourceError::Local),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn binary_args_become_remote_or_local_sources() {
+        let remote = SourceCommand::from_binary_args(
+            Some("https://example.com/app.tar.gz".to_owned()),
+            None,
+            Some("abc".to_owned()),
+        )
+        .unwrap();
+        assert!(matches!(remote, SourceCommand::Remote { .. }));
+
+        let local =
+            SourceCommand::from_binary_args(None, Some(PathBuf::from("app.tar.gz")), None).unwrap();
+        assert!(matches!(local, SourceCommand::Local { .. }));
+    }
+
+    #[test]
+    fn binary_args_reject_conflicts_and_missing_values() {
+        assert!(
+            SourceCommand::from_binary_args(
+                Some("https://example.com/app.tar.gz".to_owned()),
+                Some(PathBuf::from("app.tar.gz")),
+                None,
+            )
+            .is_err()
+        );
+        assert!(SourceCommand::from_binary_args(None, None, None).is_err());
+        assert!(
+            SourceCommand::from_binary_args(
+                None,
+                Some(PathBuf::from("app.tar.gz")),
+                Some("abc".to_owned()),
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn typed_error_preserves_display_and_source() {
+        let error = RustSourceError::Local(SourceError::ChecksumMismatch {
+            got: "actual".to_owned(),
+            expected: "expected".to_owned(),
+        });
+
+        assert_eq!(
+            error.to_string(),
+            "checksum mismatch, expected expected, got actual"
+        );
+        assert!(std::error::Error::source(&error).is_some());
     }
 }

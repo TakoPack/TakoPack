@@ -6,7 +6,7 @@ use takopack_python::pypi::PypiFetcher;
 
 use super::options::{Cli, Opt, PythonCommands, RustCommands};
 use super::source::SourceCommand;
-use super::{binary, output, spec};
+use super::{binary, output, python, spec};
 
 pub fn run() {
     env_logger::init();
@@ -51,7 +51,7 @@ fn run_python(command: PythonCommands) -> Result<i32> {
             let package = fetch_package(&name, version.as_deref())?;
             let output = package.output()?;
             let directory = output_dir.as_deref().unwrap_or(Path::new("."));
-            let path = crate::rpm::python::write(&output, directory)?;
+            let path = python::write(&output, directory)?;
             println!("Generated spec file: {}", path.display());
         }
         PythonCommands::Output { name, version } => {
